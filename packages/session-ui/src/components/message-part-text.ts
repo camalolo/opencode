@@ -16,17 +16,32 @@ export function reasoningIsShort(text: string): boolean {
 // a third only when the first two are short. It always cuts on a sentence
 // boundary so the preview never ends mid-sentence.
 const PREVIEW_TARGET = 160
-const SENTENCE = /[^.!?…]+[.!?…]+(?=\s|$)|[^.!?…]+$/g
+const TERMINATORS = ".!?…"
 
 export function reasoningPreview(text: string): { text: string; truncated: boolean } {
-  const sentences =
-    stripMarkdown(text)
-      .match(SENTENCE)
-      ?.map((sentence) => sentence.trim())
-      .filter(Boolean) ?? []
+  const sentences = splitSentences(stripMarkdown(text))
   if (sentences.length <= 2) return { text: sentences.join(" "), truncated: false }
   const take = sentences.slice(0, 2).join(" ").length < PREVIEW_TARGET ? 3 : 2
   return { text: sentences.slice(0, take).join(" "), truncated: sentences.length > take }
+}
+
+// A terminator only ends a sentence when whitespace or the end follows it, so
+// "1.8MB" is not split. Scanning (instead of matching boundaries) keeps any
+// text before the first boundary: `String.match` would silently drop it.
+function splitSentences(text: string): string[] {
+  const sentences: string[] = []
+  let start = 0
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]
+    if (!TERMINATORS.includes(char)) continue
+    if (char === "." && /\d/.test(text[i - 1] ?? "") && /\d/.test(text[i + 1] ?? "")) continue
+    const next = text[i + 1]
+    if (next !== undefined && !/\s/.test(next)) continue
+    sentences.push(text.slice(start, i + 1).trim())
+    start = i + 1
+  }
+  if (start < text.length) sentences.push(text.slice(start).trim())
+  return sentences.filter(Boolean)
 }
 
 // The preview is plain inline text (the full reasoning keeps its markdown), so

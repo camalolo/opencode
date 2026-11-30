@@ -101,6 +101,22 @@ describe("reasoningPreview", () => {
     })
   })
 
+  test("keeps text before a number containing a dot", () => {
+    const text =
+      "Got the session JSON (1.8MB). Let me inspect structure and find the bash call. Also find the bash tool file - maybe it's named differently. Let me glob tools."
+    expect(reasoningPreview(text)).toEqual({
+      text: "Got the session JSON (1.8MB). Let me inspect structure and find the bash call. Also find the bash tool file - maybe it's named differently.",
+      truncated: true,
+    })
+  })
+
+  test("does not split decimal numbers", () => {
+    expect(reasoningPreview("Version 1.2.3 is installed. Restart the server.")).toEqual({
+      text: "Version 1.2.3 is installed. Restart the server.",
+      truncated: false,
+    })
+  })
+
   test("handles ellipsis as a sentence terminator", () => {
     expect(reasoningPreview("Hmm… wait… more.")).toEqual({ text: "Hmm… wait… more.", truncated: false })
   })
