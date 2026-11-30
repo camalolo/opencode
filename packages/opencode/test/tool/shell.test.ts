@@ -1108,6 +1108,23 @@ describe("tool.shell abort", () => {
   )
 
   it.live(
+    "does not report orphaned output when the streams close with the command",
+    () =>
+      runIn(
+        projectRoot,
+        Effect.gen(function* () {
+          const result = yield* run({
+            command: `echo ok`,
+            timeout: 10_000,
+          })
+          expect(result.output).toContain("ok")
+          expect(result.output).not.toContain("still hold its output stream")
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
     "terminates a stalled command when stallTimeout is set",
     () =>
       runIn(

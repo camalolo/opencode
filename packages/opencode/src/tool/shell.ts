@@ -685,7 +685,7 @@ export const ShellTool = Tool.define(
                   output: last,
                 },
               })
-            }),
+            }).pipe(Effect.ensuring(Deferred.succeed(eof, undefined))),
           )
 
           const abort = Effect.callback<void>((resume) => {
