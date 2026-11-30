@@ -1,6 +1,7 @@
-import { Effect, Stream } from "effect"
+import { Deferred, Effect, Stream } from "effect"
 import os from "os"
 import { createWriteStream } from "node:fs"
+import { readFile, readdir, readlink } from "node:fs/promises"
 import * as Tool from "./tool"
 import path from "path"
 import { containsPath, type InstanceContext } from "../project/instance-context"
@@ -15,6 +16,7 @@ import { RuntimeFlags } from "@/effect/runtime-flags"
 import { Shell } from "@opencode-ai/core/shell"
 import { Systemd } from "@/util/systemd"
 import { ShellID } from "./shell/id"
+import type { SpawnedHandle } from "@opencode-ai/core/cross-spawn-spawner"
 
 import * as Truncate from "./truncate"
 import { Plugin } from "@/plugin"
@@ -255,6 +257,105 @@ function tail(text: string, maxLines: number, maxBytes: number) {
   }
 }
 
+// The output streams of a command stay open as long as any process holds
+// their write end, so a command that exits while a child inherited stdout
+// still looks "running" until the stream closes. These helpers inspect the
+// process tree on Linux so stalled or orphaned calls can name the survivors.
+type ProcInfo = { ppid: number; state: string; ticks: number }
+
+async function procTable() {
+  const table = new Map<number, ProcInfo>()
+  if (process.platform !== "linux") return table
+  const entries = await readdir("/proc").catch(() => [] as string[])
+  await Promise.all(
+    entries.map(async (entry) => {
+      if (!/^\d+$/.test(entry)) return
+      const stat = await readFile(`/proc/${entry}/stat`, "utf8").catch(() => "")
+      const close = stat.lastIndexOf(")")
+      if (close < 0) return
+      const fields = stat.slice(close + 2).split(" ")
+      const ppid = Number(fields[1])
+      if (!Number.isFinite(ppid)) return
+      table.set(Number(entry), {
+        ppid,
+        state: fields[0] ?? "?",
+        ticks: Number(fields[11] ?? 0) + Number(fields[12] ?? 0),
+      })
+    }),
+  )
+  return table
+}
+
+function descendants(table: Map<number, ProcInfo>, root: number) {
+  const children = new Map<number, number[]>()
+  for (const [pid, info] of table) {
+    const list = children.get(info.ppid)
+    if (list) list.push(pid)
+    else children.set(info.ppid, [pid])
+  }
+  const out = [root]
+  for (let i = 0; i < out.length; i++) {
+    for (const child of children.get(out[i]) ?? []) out.push(child)
+  }
+  return out
+}
+
+async function cmdline(pid: number) {
+  const raw = await readFile(`/proc/${pid}/cmdline`).catch(() => Buffer.alloc(0))
+  return raw.toString("utf8").split("\0").filter(Boolean).join(" ").slice(0, 100) || "?"
+}
+
+async function cpuTicks(root: number) {
+  if (process.platform !== "linux") return undefined
+  const table = await procTable()
+  const live = descendants(table, root).filter((pid) => table.has(pid))
+  if (live.length === 0) return undefined
+  return live.reduce((sum, pid) => sum + (table.get(pid)?.ticks ?? 0), 0)
+}
+
+async function pipeInodes(pid: number) {
+  const out = new Set<string>()
+  if (process.platform !== "linux") return out
+  for (const fd of ["1", "2"]) {
+    const link = await readlink(`/proc/${pid}/fd/${fd}`).catch(() => "")
+    if (link.startsWith("pipe:[")) out.add(link)
+  }
+  return out
+}
+
+async function pipeHolders(inodes: Set<string>) {
+  const out: Array<{ pid: number; cmd: string }> = []
+  if (process.platform !== "linux" || inodes.size === 0) return out
+  const entries = await readdir("/proc").catch(() => [] as string[])
+  await Promise.all(
+    entries.map(async (entry) => {
+      if (!/^\d+$/.test(entry)) return
+      const fds = await readdir(`/proc/${entry}/fd`).catch(() => [] as string[])
+      for (const fd of fds) {
+        const link = await readlink(`/proc/${entry}/fd/${fd}`).catch(() => "")
+        if (!inodes.has(link)) continue
+        out.push({ pid: Number(entry), cmd: await cmdline(Number(entry)) })
+        return
+      }
+    }),
+  )
+  return out.toSorted((a, b) => a.pid - b.pid)
+}
+
+async function processReport(root: number) {
+  if (process.platform !== "linux") return [] as string[]
+  const table = await procTable()
+  const live = descendants(table, root).filter((pid) => table.has(pid))
+  if (live.length === 0) return []
+  const lines = ["processes still running in the command's process tree:"]
+  for (const pid of live.slice(0, 12)) {
+    const info = table.get(pid)!
+    lines.push(`  pid ${pid} state=${info.state} cpu=${(info.ticks / 100).toFixed(2)}s ${await cmdline(pid)}`)
+  }
+  if (live.length > 12) lines.push(`  ... and ${live.length - 12} more`)
+  return lines
+}
+
 const parse = Effect.fn("ShellTool.parse")(function* (command: string, ps: boolean) {
   const tree = yield* Effect.promise(() => parser().then((p) => (ps ? p.ps : p.bash).parse(command)))
   if (!tree) throw new Error("Failed to parse command")
@@ -475,14 +576,20 @@ export const ShellTool = Tool.define(
         cwd: string
         env: NodeJS.ProcessEnv
         timeout: number
+        stallTimeout?: number
       },
       ctx: Tool.Context,
     ) {
       const limits = yield* trunc.limits()
       const command = cmd(input.shell, input.command, input.cwd, input.env)
+      const startedAt = Date.now()
       const keep = limits.maxBytes * 2
       let full = ""
       let last = ""
+      let lastOutputAt: number | undefined
+      let seen = 0
+      let stalled = false
+      let orphanedStream = false
       const list: Chunk[] = []
       let used = 0
       let file = ""
@@ -524,14 +631,19 @@ export const ShellTool = Tool.define(
         },
       })
 
-      const code: number | null = yield* Effect.scoped(
+      const result = yield* Effect.scoped(
         Effect.gen(function* () {
           yield* Effect.addFinalizer(closeSink)
-          const handle = yield* spawner.spawn(command.process)
+          const handle = (yield* spawner.spawn(command.process)) as SpawnedHandle
+          const pid = Number(handle.pid)
+          const pipes = yield* Effect.promise(() => pipeInodes(pid))
+          const eof = yield* Deferred.make<void>()
 
           yield* Effect.forkScoped(
             Stream.runForEach(Stream.decodeText(handle.all), (chunk) => {
+              lastOutputAt = Date.now()
               const size = Buffer.byteLength(chunk, "utf-8")
+              seen += size
               list.push({ text: chunk, size })
               used += size
               while (used > keep && list.length > 1) {
@@ -585,15 +697,49 @@ export const ShellTool = Tool.define(
 
           const timeout = Effect.sleep(`${input.timeout + 100} millis`)
 
+          const stall = yield* Deferred.make<void>()
+          if (input.stallTimeout !== undefined) {
+            const limit = input.stallTimeout
+            yield* Effect.forkScoped(
+              Effect.gen(function* () {
+                let lastOutput = seen
+                let lastCpu = yield* Effect.promise(() => cpuTicks(pid))
+                let progressAt = Date.now()
+                while (true) {
+                  yield* Effect.sleep("1 seconds")
+                  const cpu = yield* Effect.promise(() => cpuTicks(pid))
+                  const grew = seen !== lastOutput
+                  const busy = cpu !== undefined && lastCpu !== undefined && cpu > lastCpu
+                  lastOutput = seen
+                  lastCpu = cpu ?? lastCpu
+                  if (grew || busy) {
+                    progressAt = Date.now()
+                    continue
+                  }
+                  if (Date.now() - progressAt >= limit) {
+                    yield* Deferred.succeed(stall, undefined)
+                    return
+                  }
+                }
+              }),
+            )
+          }
+
           const exit = yield* Effect.raceAll([
-            // exitCode fails when the process was terminated by a signal
-            handle.exitCode.pipe(
-              Effect.map((code) => ({ kind: "exit" as const, code })),
-              Effect.catch(() => Effect.succeed({ kind: "signal" as const, code: null })),
+            handle.exited.pipe(
+              Effect.map(([code, signal]) =>
+                signal === null ? { kind: "exit" as const, code } : { kind: "signal" as const, code },
+              ),
             ),
             abort.pipe(Effect.map(() => ({ kind: "abort" as const, code: null }))),
             timeout.pipe(Effect.map(() => ({ kind: "timeout" as const, code: null }))),
+            ...(input.stallTimeout === undefined
+              ? []
+              : [Deferred.await(stall).pipe(Effect.map(() => ({ kind: "stall" as const, code: null })))]),
           ])
+
+          const abnormal = exit.kind === "abort" || exit.kind === "timeout" || exit.kind === "stall"
+          const report = abnormal ? yield* Effect.promise(() => processReport(pid)) : ([] as string[])
 
           if (exit.kind === "abort") {
             aborted = true
@@ -603,7 +749,11 @@ export const ShellTool = Tool.define(
             expired = true
             yield* handle.kill({ forceKillAfter: "3 seconds" }).pipe(Effect.orDie)
           }
-          if ((exit.kind === "abort" || exit.kind === "timeout") && command.unit) Systemd.stop(command.unit)
+          if (exit.kind === "stall") {
+            stalled = true
+            yield* handle.kill({ forceKillAfter: "3 seconds" }).pipe(Effect.orDie)
+          }
+          if (abnormal && command.unit) Systemd.stop(command.unit)
           if (exit.kind === "signal") {
             killed = true
             if (command.unit) {
@@ -612,17 +762,64 @@ export const ShellTool = Tool.define(
             }
           }
 
-          return exit.kind === "exit" ? exit.code : null
+          // Let the output streams catch up, then stop waiting: a child that
+          // inherited stdout must not keep the call open after the command ended.
+          const closed = yield* Effect.raceAll([
+            Deferred.await(eof).pipe(Effect.as(true)),
+            Effect.sleep("2 seconds").pipe(Effect.as(false)),
+          ])
+          if (!closed) {
+            orphanedStream = true
+            const holders = yield* Effect.promise(() => pipeHolders(pipes))
+            if (holders.length > 0) {
+              report.push("processes still holding the command's output stream:")
+              for (const item of holders.slice(0, 8)) report.push(`  pid ${item.pid} ${item.cmd}`)
+              if (holders.length > 8) report.push(`  ... and ${holders.length - 8} more`)
+            }
+          }
+
+          return { code: exit.kind === "exit" ? exit.code : null, report }
         }),
       ).pipe(Effect.orDie)
 
+      const code = result.code
+
+      const elapsed = Date.now() - startedAt
+      const idle = lastOutputAt === undefined ? elapsed : Date.now() - lastOutputAt
+
       const meta: string[] = []
       if (expired) {
+        if (lastOutputAt === undefined) {
+          meta.push(
+            `shell tool terminated command after exceeding timeout ${input.timeout} ms and it produced no output at all. If the command is genuinely silent that long, retry with a larger timeout value in milliseconds; otherwise it is probably stuck waiting on a lock, input, or a forked child that holds stdout. Do not pipe possibly-blocking commands through tail, head, or grep, which withhold output until exit: redirect to a file instead (command > /tmp/run.log 2>&1; echo exit=$?) and read the log in a follow-up call.`,
+          )
+        } else if (idle >= 10_000) {
+          meta.push(
+            `shell tool terminated command after exceeding timeout ${input.timeout} ms; it produced no new output for the last ${Math.round(idle / 1000)}s. If output was expected to keep arriving, the command is probably stuck on a lock, input, or a forked child holding stdout rather than being slow, so investigate before retrying with a larger timeout value in milliseconds.`,
+          )
+        } else {
+          meta.push(
+            `shell tool terminated command after exceeding timeout ${input.timeout} ms while output was still arriving. If this command is expected to take longer and is not waiting for interactive input, retry with a larger timeout value in milliseconds.`,
+          )
+        }
+      }
+      if (aborted) {
         meta.push(
-          `shell tool terminated command after exceeding timeout ${input.timeout} ms. If this command is expected to take longer and is not waiting for interactive input, retry with a larger timeout value in milliseconds.`,
+          idle >= 10_000
+            ? `User aborted the command; it produced no output for the last ${Math.round(idle / 1000)}s. Before rerunning it, check whether it is waiting on a lock, input, or a forked child holding stdout, and consider redirecting its output to a log file and bounding it with a timeout.`
+            : "User aborted the command",
         )
       }
-      if (aborted) meta.push("User aborted the command")
+      if (stalled) {
+        meta.push(
+          `command was terminated after ${input.stallTimeout} ms without new output or CPU activity (stall timeout). It is probably stuck on a lock, input, or a forked child holding stdout. Raise or remove stallTimeout if it is expected to be idle that long.`,
+        )
+      }
+      if (orphanedStream) {
+        meta.push(
+          "the command exited but child processes still hold its output stream, so the call returned after a short grace period and output may be incomplete. Background processes must redirect their output (for example `command > /tmp/out.log 2>&1 &`) so they do not hold the shell tool's stream.",
+        )
+      }
       if (oom) {
         meta.push(
           `command was killed by the OOM killer inside its ${memoryMax()} memory-capped scope. Raise ${BASH_MEMORY_MAX} in the server environment or split the command. Scope: ${command.unit}.scope`,
@@ -644,6 +841,7 @@ export const ShellTool = Tool.define(
         output = `...output truncated...\n\nFull output saved to: ${file}\n\n` + output
       }
 
+      meta.push(...result.report)
       if (meta.length > 0) {
         output += "\n\n<shell_metadata>\n" + meta.join("\n") + "\n</shell_metadata>"
       }
@@ -700,6 +898,7 @@ export const ShellTool = Tool.define(
                   cwd,
                   env: yield* shellEnv(ctx, cwd),
                   timeout,
+                  stallTimeout: params.stallTimeout,
                 },
                 ctx,
               )

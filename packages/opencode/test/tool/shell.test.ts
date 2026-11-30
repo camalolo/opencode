@@ -194,6 +194,17 @@ describe("tool.shell", () => {
     ),
   )
 
+  each("documents log-file redirection for long-running commands", () =>
+    runIn(
+      projectRoot,
+      Effect.gen(function* () {
+        const tool = yield* initShell()
+        expect(tool.description).toContain("withhold output until")
+        expect(tool.description).toContain("stallTimeout")
+      }),
+    ),
+  )
+
   it.live("falls back from terminal-only configured shell", () =>
     Effect.gen(function* () {
       const tmp = yield* tmpdirScoped({ config: { shell: "fish" } })
@@ -1051,11 +1062,103 @@ describe("tool.shell abort", () => {
             timeout: 500,
           })
           expect(result.output).toContain("shell tool terminated command after exceeding timeout")
+          expect(result.output).toContain("produced no output at all")
           expect(result.output).toContain("retry with a larger timeout value in milliseconds")
         }),
       ),
     15_000,
   )
+
+  it.live(
+    "reports stalled output when a command times out after producing output",
+    () =>
+      runIn(
+        projectRoot,
+        Effect.gen(function* () {
+          const result = yield* run({
+            command: `echo started && sleep 60`,
+            timeout: 11_000,
+          })
+          expect(result.output).toContain("started")
+          expect(result.output).toContain("produced no new output for the last")
+          expect(result.output).not.toContain("produced no output at all")
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    "returns after a grace period when a child holds the output stream",
+    () =>
+      runIn(
+        projectRoot,
+        Effect.gen(function* () {
+          if (process.platform === "win32") return
+          const started = Date.now()
+          const result = yield* run({
+            command: `sleep 5 & echo bg-started`,
+            timeout: 60_000,
+          })
+          expect(Date.now() - started).toBeLessThan(15_000)
+          expect(result.output).toContain("bg-started")
+          expect(result.output).toContain("still hold its output stream")
+        }),
+      ),
+    25_000,
+  )
+
+  it.live(
+    "terminates a stalled command when stallTimeout is set",
+    () =>
+      runIn(
+        projectRoot,
+        Effect.gen(function* () {
+          const started = Date.now()
+          const result = yield* run({
+            command: `sleep 60`,
+            timeout: 60_000,
+            stallTimeout: 2_000,
+          })
+          expect(Date.now() - started).toBeLessThan(20_000)
+          expect(result.output).toContain("stall timeout")
+        }),
+      ),
+    30_000,
+  )
+
+  if (process.platform === "linux") {
+    it.live(
+      "does not treat a busy silent command as stalled",
+      () =>
+        runIn(
+          projectRoot,
+          Effect.gen(function* () {
+            const result = yield* run({
+              command: `yes > /dev/null`,
+              timeout: 6_000,
+              stallTimeout: 2_000,
+            })
+            expect(result.output).toContain("exceeding timeout")
+            expect(result.output).not.toContain("stall timeout")
+          }),
+        ),
+      25_000,
+    )
+
+    it.live(
+      "reports the surviving process tree on timeout",
+      () =>
+        runIn(
+          projectRoot,
+          Effect.gen(function* () {
+            const result = yield* run({ command: `sleep 60`, timeout: 500 })
+            expect(result.output).toContain("processes still running in the command's process tree")
+            expect(result.output).toContain("sleep 60")
+          }),
+        ),
+      15_000,
+    )
+  }
 
   it.live(
     "uses RuntimeFlags bashDefaultTimeoutMs when timeout is omitted",

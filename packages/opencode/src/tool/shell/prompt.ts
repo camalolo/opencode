@@ -16,6 +16,10 @@ export function parameterSchema() {
   return Schema.Struct({
     command: Schema.String.annotate({ description: "The command to execute" }),
     timeout: Schema.optional(PositiveInt).annotate({ description: "Optional timeout in milliseconds" }),
+    stallTimeout: Schema.optional(PositiveInt).annotate({
+      description:
+        "Optional stall timeout in milliseconds. When set, the command is terminated if it produces no output and its process tree uses no CPU for this long (CPU activity is read from /proc on Linux; elsewhere only output is considered). Use it for commands expected to stream progress so a hung command is stopped before the overall timeout.",
+    }),
     workdir: Schema.optional(Schema.String).annotate({
       description: `The working directory to run the command in. Defaults to the current directory. Use this instead of 'cd' commands.`,
     }),
@@ -95,6 +99,9 @@ function bashCommandSection(chain: string, limits: Limits, defaultTimeoutMs: num
 Usage notes:
   - The command argument is required.
   - You can specify an optional timeout in milliseconds. If not specified, commands will time out after ${defaultTimeoutMs}ms.
+  - Do not preemptively pass a large timeout for commands whose duration you do not know: a stuck command waits the whole time. Leave the default and, when a timeout hits, inspect the captured output before retrying with a larger value.
+  - For commands expected to stream output, consider setting stallTimeout (milliseconds): the command is terminated when it produces no output and uses no CPU for that long, instead of waiting for the overall timeout. Skip it for commands that idle by design (servers, watchers), which would be killed.
+  - Long-running or possibly-blocking commands (builds, tests, daemons, anything that may wait on a lock or fork children): do not pipe them through \`tail\`, \`head\`, \`grep\`, or similar filters. Those filters withhold output until the command exits, so you see nothing while it runs, and if the command forks a child that keeps stdout open, the call will not return even after the main process exits. Redirect to a log file instead (\`command > /tmp/run.log 2>&1; echo exit=$?\`) and read the log with the Read tool in a follow-up call, or bound the run with \`timeout <seconds> command ...\`.
   - If the output exceeds ${limits.maxLines} lines or ${limits.maxBytes} bytes, it will be truncated and the full output will be written to a file. You can use Read with offset/limit to read specific sections or Grep to search the full content. Do NOT use \`head\`, \`tail\`, or other truncation commands to limit output; the full output will already be captured to a file for more precise searching.
 
   - Avoid using Bash with the \`find\`, \`grep\`, \`cat\`, \`head\`, \`tail\`, \`sed\`, \`awk\`, or \`echo\` commands, unless explicitly instructed or when these commands are truly necessary for the task. Instead, always prefer using the dedicated tools for these commands:
@@ -146,6 +153,9 @@ Before executing the command, please follow these steps:
 Usage notes:
   - The command argument is required.
   - You can specify an optional timeout in milliseconds. If not specified, commands will time out after ${defaultTimeoutMs}ms.
+  - Do not preemptively pass a large timeout for commands whose duration you do not know: a stuck command waits the whole time. Leave the default and, when a timeout hits, inspect the captured output before retrying with a larger value.
+  - For commands expected to stream output, consider setting stallTimeout (milliseconds): the command is terminated when it produces no output and uses no CPU for that long, instead of waiting for the overall timeout. Skip it for commands that idle by design (servers, watchers), which would be killed.
+  - Long-running or possibly-blocking commands: avoid buffering pipeline stages such as \`Select-Object -Last\` and \`Out-String\`, which withhold output until the command exits. Redirect to a log file instead (\`command *> run.log\`) and read it with the Read tool in a follow-up call.
   - If the output exceeds ${limits.maxLines} lines or ${limits.maxBytes} bytes, it will be truncated and the full output will be written to a file. You can use Read with offset/limit to read specific sections or Grep to search the full content. Do NOT use \`Select-Object -First\`, \`Select-Object -Last\`, or other truncation commands to limit output; the full output will already be captured to a file for more precise searching.
 
   - Avoid using Shell with PowerShell file/content cmdlets unless explicitly instructed or when these cmdlets are truly necessary for the task. Instead, always prefer using the dedicated tools for these commands:
@@ -195,6 +205,9 @@ Before executing the command, please follow these steps:
 Usage notes:
   - The command argument is required.
   - You can specify an optional timeout in milliseconds. If not specified, commands will time out after ${defaultTimeoutMs}ms.
+  - Do not preemptively pass a large timeout for commands whose duration you do not know: a stuck command waits the whole time. Leave the default and, when a timeout hits, inspect the captured output before retrying with a larger value.
+  - For commands expected to stream output, consider setting stallTimeout (milliseconds): the command is terminated when it produces no output and uses no CPU for that long, instead of waiting for the overall timeout. Skip it for commands that idle by design (servers, watchers), which would be killed.
+  - Long-running or possibly-blocking commands: redirect to a log file (\`command > run.log 2>&1\`) and read it with the Read tool in a follow-up call instead of piping through filters that withhold output until the command exits.
   - If the output exceeds ${limits.maxLines} lines or ${limits.maxBytes} bytes, it will be truncated and the full output will be written to a file. You can use Read with offset/limit to read specific sections or Grep to search the full content. Do NOT use \`more\` or other pagination commands to limit output; the full output will already be captured to a file for more precise searching.
 
   - Avoid using Shell with cmd.exe file/content commands unless explicitly instructed or when these commands are truly necessary for the task. Instead, always prefer using the dedicated tools for these commands:
