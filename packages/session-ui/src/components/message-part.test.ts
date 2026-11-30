@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { readPartText, reasoningIsShort } from "./message-part-text"
+import { readPartText, reasoningIsShort, reasoningPreview } from "./message-part-text"
 
 describe("readPartText", () => {
   test("returns empty string when accum is undefined and part text is undefined", () => {
@@ -54,5 +54,62 @@ describe("reasoningIsShort", () => {
 
   test("whitespace-only text is short", () => {
     expect(reasoningIsShort("   \n\t  ")).toBe(true)
+  })
+})
+
+describe("reasoningPreview", () => {
+  test("keeps one and two sentence texts whole", () => {
+    expect(reasoningPreview("Checking the request.")).toEqual({ text: "Checking the request.", truncated: false })
+    expect(reasoningPreview("Checking the request. Planning next steps.")).toEqual({
+      text: "Checking the request. Planning next steps.",
+      truncated: false,
+    })
+  })
+
+  test("extends short two-sentence previews to a third sentence", () => {
+    expect(reasoningPreview("One. Two. Three.")).toEqual({ text: "One. Two. Three.", truncated: false })
+    expect(reasoningPreview("One. Two. Three. Four.")).toEqual({ text: "One. Two. Three.", truncated: true })
+  })
+
+  test("stops at two sentences when the first two are long", () => {
+    const first = "A".repeat(100)
+    const second = "B".repeat(100)
+    expect(reasoningPreview(`${first}. ${second}. Third sentence.`)).toEqual({
+      text: `${first}. ${second}.`,
+      truncated: true,
+    })
+  })
+
+  test("always cuts on a sentence boundary", () => {
+    expect(reasoningPreview("First sentence. Second sentence. Third sentence. Fourth sentence.")).toEqual({
+      text: "First sentence. Second sentence. Third sentence.",
+      truncated: true,
+    })
+  })
+
+  test("strips markdown markers from the inline preview", () => {
+    expect(reasoningPreview("**Analyzing** the `request` [here](https://example.com). More text.")).toEqual({
+      text: "Analyzing the request here. More text.",
+      truncated: false,
+    })
+  })
+
+  test("does not strip underscores inside identifiers", () => {
+    expect(reasoningPreview("Set OPENCODE_DISABLE_CHANNEL_DB for the build. Then restart.")).toEqual({
+      text: "Set OPENCODE_DISABLE_CHANNEL_DB for the build. Then restart.",
+      truncated: false,
+    })
+  })
+
+  test("handles ellipsis as a sentence terminator", () => {
+    expect(reasoningPreview("Hmm… wait… more.")).toEqual({ text: "Hmm… wait… more.", truncated: false })
+  })
+
+  test("treats a missing terminator as a single sentence", () => {
+    expect(reasoningPreview("Just one sentence")).toEqual({ text: "Just one sentence", truncated: false })
+  })
+
+  test("empty text has an empty preview", () => {
+    expect(reasoningPreview("   \n\t  ")).toEqual({ text: "", truncated: false })
   })
 })

@@ -65,7 +65,7 @@ import { patchFiles } from "./apply-patch-file"
 import { partDefaultOpen } from "./part-default-open"
 import { animate } from "motion"
 import { attached, inline, kind, typeLabel } from "./message-file"
-import { readPartText, reasoningIsShort } from "./message-part-text"
+import { readPartText, reasoningIsShort, reasoningPreview } from "./message-part-text"
 import { SessionProgressIndicatorV2 } from "../v2/components/session-progress-indicator-v2"
 
 async function writeClipboard(text: string): Promise<boolean> {
@@ -1903,24 +1903,71 @@ PART_MAPPING["reasoning"] = function ReasoningPartDisplay(props) {
     })
   })
 
+  const preview = createMemo(() => reasoningPreview(text()))
+  const showInline = createMemo(() => reasoningIsShort(text()) || !preview().truncated)
+
   return (
     <Show when={reasoningComplete(part(), messageCompleted()) && !!text().trim()}>
       <div
         data-component="reasoning-part"
         data-timeline-part-id={part().id}
-        data-variant={reasoningIsShort(text()) ? "inline" : "collapsed"}
+        data-variant={showInline() ? "inline" : "collapsed"}
       >
         <Show
-          when={!reasoningIsShort(text())}
+          when={!showInline()}
           fallback={<Markdown text={i18n.t("ui.sessionTurn.status.thinkingWithReasoning", { text: text() })} />}
         >
-          <BasicTool
-            icon="brain"
-            trigger={{ title: heading(text()) ?? i18n.t("ui.sessionTurn.status.thinking"), subtitle: duration() || undefined }}
-          >
-            <Markdown text={text()} />
-          </BasicTool>
+          <ReasoningDetails text={text()} preview={preview().text} duration={duration()} />
         </Show>
+      </div>
+    </Show>
+  )
+}
+
+function ReasoningDetails(props: { text: string; preview: string; duration: string }) {
+  const i18n = useI18n()
+  const [open, setOpen] = createSignal(false)
+
+  return (
+    <Show
+      when={open()}
+      fallback={
+        <div
+          data-slot="reasoning-preview"
+          role="button"
+          tabIndex={0}
+          aria-expanded="false"
+          aria-label={i18n.t("ui.sessionTurn.status.expandReasoning")}
+          onClick={() => setOpen(true)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" && event.key !== " ") return
+            event.preventDefault()
+            setOpen(true)
+          }}
+        >
+          <span data-slot="reasoning-preview-text">{props.preview}</span>
+          <span data-slot="reasoning-chevron" aria-hidden="true">
+            <Icon name="chevron-right" size="small" />
+          </span>
+        </div>
+      }
+    >
+      <div data-slot="reasoning-expanded">
+        <Markdown text={props.text} />
+        <div data-slot="reasoning-footer">
+          <Show when={props.duration}>
+            <span data-slot="reasoning-duration">{props.duration}</span>
+          </Show>
+          <button
+            type="button"
+            data-slot="reasoning-collapse"
+            aria-expanded="true"
+            aria-label={i18n.t("ui.sessionTurn.status.collapseReasoning")}
+            onClick={() => setOpen(false)}
+          >
+            <Icon name="chevron-left" size="small" />
+          </button>
+        </div>
       </div>
     </Show>
   )
