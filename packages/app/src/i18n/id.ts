@@ -416,6 +416,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Lampiran tidak didukung",
   "prompt.toast.pasteUnsupported.description": "Hanya gambar, PDF, atau berkas teks yang dapat dilampirkan di sini.",
   "prompt.toast.attachmentDuplicate.title": "Berkas ini sudah diunggah",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Pilih agen dan model",
   "prompt.toast.modelAgentRequired.description": "Pilih agen dan model sebelum mengirim prompt.",
   "prompt.toast.worktreeCreateFailed.title": "Gagal membuat worktree",

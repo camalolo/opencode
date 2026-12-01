@@ -18,9 +18,12 @@ describe("attachmentMime", () => {
     expect(await attachmentMime(file)).toBe("text/plain")
   })
 
-  test("rejects binary files", async () => {
+  test("keeps binary files with their mime", async () => {
     const file = new File([Uint8Array.of(0, 255, 1, 2)], "blob.bin", { type: "application/octet-stream" })
-    expect(await attachmentMime(file)).toBeUndefined()
+    expect(await attachmentMime(file)).toBe("application/octet-stream")
+
+    const archive = new File([Uint8Array.of(0x50, 0x4b, 0x03, 0x04, 0)], "bundle.zip", { type: "application/zip" })
+    expect(await attachmentMime(archive)).toBe("application/zip")
   })
 })
 

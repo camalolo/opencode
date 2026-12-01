@@ -9,6 +9,7 @@ import { getCursorPosition } from "./editor-dom"
 import { createBlobReference, type DraftStore } from "@/utils/draft-store"
 import { attachmentMime } from "./files"
 import { normalizePaste, pasteMode } from "./paste"
+import { MAX_ATTACHMENT_BYTES } from "@opencode-ai/session-ui/v2/prompt-input/attachments"
 
 type PromptTarget = Pick<ReturnType<ReturnType<typeof usePrompt>["capture"]>, "current" | "cursor" | "set">
 type AttachmentTarget = { prompt: PromptTarget; cursor: number | undefined }
@@ -19,6 +20,7 @@ type PromptAttachmentsCoreInput = {
   focusEditor?: () => void
   addPart?: (part: ContentPart) => boolean
   warn?: () => void
+  tooLarge?: () => void
   readClipboardImage?: () => Promise<File | null>
   getPathForFile?: (file: File) => string
   draftStore?: DraftStore
@@ -45,6 +47,10 @@ export function createPromptAttachmentsCore(input: PromptAttachmentsCoreInput) {
 
   const add = async (file: File, toast = true, target = capture()) => {
     if (!target) return false
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      if (toast) input.tooLarge?.()
+      return false
+    }
     const mime = await attachmentMime(file)
     if (!mime) {
       if (toast) input.warn?.()
@@ -66,14 +72,17 @@ export function createPromptAttachmentsCore(input: PromptAttachmentsCoreInput) {
   const addAttachment = (file: File) => add(file)
 
   const addAttachments = async (files: File[], toast = true, target = capture()) => {
+    const accepted = files.filter((file) => file.size <= MAX_ATTACHMENT_BYTES)
+    if (accepted.length !== files.length && toast) input.tooLarge?.()
+
     let found = false
 
-    for (const file of files) {
+    for (const file of accepted) {
       const ok = await add(file, false, target)
       if (ok) found = true
     }
 
-    if (!found && files.length > 0 && toast) input.warn?.()
+    if (!found && accepted.length > 0 && toast) input.warn?.()
     return found
   }
 
@@ -158,6 +167,14 @@ export function createPromptAttachments(input: PromptAttachmentsInput) {
       showToast({
         title: language.t("prompt.toast.pasteUnsupported.title"),
         description: language.t("prompt.toast.pasteUnsupported.description"),
+      })
+    },
+    tooLarge: () => {
+      showToast({
+        title: language.t("prompt.toast.attachmentTooLarge.title"),
+        description: language.t("prompt.toast.attachmentTooLarge.description", {
+          max: `${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB`,
+        }),
       })
     },
   })

@@ -391,6 +391,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Dəstəklənməyən əlavə",
   "prompt.toast.pasteUnsupported.description": "Buraya yalnız şəkillər, PDF-lər və ya mətn faylları əlavə edilə bilər.",
   "prompt.toast.attachmentDuplicate.title": "Bu fayl artıq yüklənib",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Agent və model seçin",
   "prompt.toast.modelAgentRequired.description": "Prompt göndərməzdən əvvəl agent və model seçin.",
   "prompt.toast.worktreeCreateFailed.title": "Worktree yaradıla bilmədi",

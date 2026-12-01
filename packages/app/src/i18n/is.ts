@@ -392,6 +392,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Óstudd viðhengi",
   "prompt.toast.pasteUnsupported.description": "Aðeins er hægt að hengja myndir, PDF-skjöl eða textaskrár hér við.",
   "prompt.toast.attachmentDuplicate.title": "Þessari skrá hefur þegar verið hlaðið upp",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Veldu fulltrúa og líkan",
   "prompt.toast.modelAgentRequired.description": "Veldu fulltrúa og líkan áður en þú sendir kvaðningu.",
   "prompt.toast.worktreeCreateFailed.title": "Mistókst að búa til vinnutré",

@@ -40,8 +40,11 @@ import { ShellID } from "@/tool/shell/id"
 import { FSUtil } from "@opencode-ai/core/fs-util"
 import { Truncate } from "@/tool/truncate"
 import { Image } from "@/image/image"
-import { decodeDataUrl } from "@/util/data-url"
+import { decodeDataUrlBytes } from "@/util/data-url"
 import { Process } from "@/util/process"
+import { Global } from "@opencode-ai/core/global"
+import { getFilename } from "@opencode-ai/core/util/path"
+import { createHash } from "crypto"
 import { Cause, Effect, Exit, Latch, Layer, Option, Scope, Context, Schema, Types } from "effect"
 import { InstanceState } from "@/effect/instance-state"
 import { TaskTool, type TaskPromptOps } from "@/tool/task"
@@ -64,12 +67,23 @@ globalThis.AI_SDK_LOG_WARNINGS = false
 const decodeMessageInfo = Schema.decodeUnknownExit(SessionV1.Info)
 const decodeMessagePart = Schema.decodeUnknownExit(SessionV1.Part)
 const MAX_MCP_RESOURCE_BLOB_BYTES = 10 * 1024 * 1024
-const SUPPORTED_MCP_RESOURCE_ATTACHMENT_MIMES = new Set([
+// Media the providers can receive inline; anything else is written to disk as a file.
+const SUPPORTED_ATTACHMENT_MIMES = new Set([
   "application/pdf",
   "image/gif",
   "image/jpeg",
   "image/png",
   "image/webp",
+])
+const UPLOAD_PREVIEW_BYTES = 1024
+const TEXT_MIMES = new Set([
+  "application/json",
+  "application/ld+json",
+  "application/toml",
+  "application/x-toml",
+  "application/x-yaml",
+  "application/xml",
+  "application/yaml",
 ])
 
 const STRUCTURED_OUTPUT_DESCRIPTION = `Use this tool to return your final response in the requested structured format.
@@ -88,10 +102,42 @@ function mcpResourceBase64Size(value: string) {
   return Math.max(0, Math.floor((trimmed.length * 3) / 4) - padding)
 }
 
-function formatMcpResourceBytes(value: number) {
+function formatBytes(value: number) {
   if (value < 1024) return `${value} B`
   if (value < 1024 * 1024) return `${Math.ceil(value / 1024)} KB`
   return `${Math.ceil(value / (1024 * 1024))} MB`
+}
+
+function isTextMime(mime: string) {
+  const type = mime.split(";", 1)[0]?.trim().toLowerCase() ?? ""
+  if (type.startsWith("text/")) return true
+  return TEXT_MIMES.has(type) || type.endsWith("+json") || type.endsWith("+xml")
+}
+
+function uploadFilename(filename: string | undefined) {
+  const name = getFilename(filename)
+    .replace(/[\u0000-\u001f\u007f]/g, "_")
+    .replace(/^\.+$/, "")
+    .trim()
+  return name.slice(0, 120) || "file"
+}
+
+function uploadFilepath(input: { sessionID: string; messageID: string; filename?: string; bytes: Buffer }) {
+  const digest = createHash("sha1").update(input.bytes).digest("hex").slice(0, 12)
+  return path.join(
+    Global.Path.tmp,
+    "uploads",
+    input.sessionID,
+    input.messageID,
+    `${digest}-${uploadFilename(input.filename)}`,
+  )
+}
+
+function uploadPreview(bytes: Buffer) {
+  if (bytes.length <= UPLOAD_PREVIEW_BYTES) return bytes.toString("utf8")
+  const head = bytes.subarray(0, UPLOAD_PREVIEW_BYTES)
+  const newline = head.lastIndexOf(0x0a)
+  return head.subarray(0, newline > 0 ? newline : head.length).toString("utf8")
 }
 
 function isOrphanedInterruptedTool(part: SessionV1.ToolPart) {
@@ -776,13 +822,13 @@ const layer = Layer.effect(
                   const mime = "mimeType" in c && typeof c.mimeType === "string" ? c.mimeType : part.mime
                   const filename = "uri" in c && typeof c.uri === "string" ? c.uri : part.filename
                   const size = mcpResourceBase64Size(c.blob)
-                  if (!SUPPORTED_MCP_RESOURCE_ATTACHMENT_MIMES.has(mime)) {
+                  if (!SUPPORTED_ATTACHMENT_MIMES.has(mime)) {
                     pieces.push({
                       messageID: info.id,
                       sessionID: input.sessionID,
                       type: "text",
                       synthetic: true,
-                      text: `[Binary MCP resource omitted: ${filename ?? uri} (${mime}, ${formatMcpResourceBytes(size)}) is not a supported attachment type]`,
+                      text: `[Binary MCP resource omitted: ${filename ?? uri} (${mime}, ${formatBytes(size)}) is not a supported attachment type]`,
                     })
                     continue
                   }
@@ -792,7 +838,7 @@ const layer = Layer.effect(
                       sessionID: input.sessionID,
                       type: "text",
                       synthetic: true,
-                      text: `[Binary MCP resource omitted: ${filename ?? uri} (${mime}, ${formatMcpResourceBytes(size)}) exceeds ${formatMcpResourceBytes(MAX_MCP_RESOURCE_BLOB_BYTES)}]`,
+                      text: `[Binary MCP resource omitted: ${filename ?? uri} (${mime}, ${formatBytes(size)}) exceeds ${formatBytes(MAX_MCP_RESOURCE_BLOB_BYTES)}]`,
                     })
                     continue
                   }
@@ -829,8 +875,11 @@ const layer = Layer.effect(
           }
           const url = new URL(part.url)
           switch (url.protocol) {
-            case "data:":
-              if (part.mime === "text/plain") {
+            case "data:": {
+              if (SUPPORTED_ATTACHMENT_MIMES.has(part.mime)) break
+
+              const bytes = decodeDataUrlBytes(part.url)
+              if (isTextMime(part.mime) && bytes.length <= UPLOAD_PREVIEW_BYTES) {
                 return [
                   {
                     messageID: info.id,
@@ -844,12 +893,55 @@ const layer = Layer.effect(
                     sessionID: input.sessionID,
                     type: "text",
                     synthetic: true,
-                    text: decodeDataUrl(part.url),
+                    text: bytes.toString("utf8"),
                   },
-                  { ...part, messageID: info.id, sessionID: input.sessionID },
+                  { ...part, mime: "text/plain", messageID: info.id, sessionID: input.sessionID },
                 ]
               }
-              break
+
+              const filepath = uploadFilepath({
+                sessionID: input.sessionID,
+                messageID: info.id,
+                filename: part.filename,
+                bytes,
+              })
+              const filename = getFilename(part.filename) || "file"
+              const size = formatBytes(bytes.length)
+              const stored = yield* fsys.writeWithDirs(filepath, bytes).pipe(Effect.exit)
+              if (Exit.isFailure(stored)) {
+                const error = Cause.squash(stored.cause)
+                yield* Effect.logError("failed to store attachment", { error, filepath })
+                return [
+                  {
+                    messageID: info.id,
+                    sessionID: input.sessionID,
+                    type: "text",
+                    synthetic: true,
+                    text: `[Attached file could not be saved: ${filename} (${part.mime}, ${size})]`,
+                  },
+                  { ...part, mime: "text/plain", messageID: info.id, sessionID: input.sessionID },
+                ]
+              }
+              const preview = isTextMime(part.mime) ? `\n\n${uploadPreview(bytes)}` : ""
+              return [
+                {
+                  messageID: info.id,
+                  sessionID: input.sessionID,
+                  type: "text",
+                  synthetic: true,
+                  text: isTextMime(part.mime)
+                    ? `[Attached file saved to disk: ${filepath}] (${filename}, ${part.mime}, ${size})\nThe content below is only the beginning; read the file for the rest.${preview}`
+                    : `[Attached file saved to disk: ${filepath}] (${filename}, ${part.mime}, ${size})\nThe content was not inlined; inspect the file from disk if needed.`,
+                },
+                {
+                  ...part,
+                  url: pathToFileURL(filepath).href,
+                  mime: "text/plain",
+                  messageID: info.id,
+                  sessionID: input.sessionID,
+                },
+              ]
+            }
             case "file:": {
               yield* Effect.logInfo("file", { mime: part.mime })
               const filepath = fileURLToPath(part.url)

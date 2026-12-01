@@ -388,6 +388,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Nepodporovaná příloha",
   "prompt.toast.pasteUnsupported.description": "Zde lze připojit pouze obrázky, PDFs nebo textové soubory.",
   "prompt.toast.attachmentDuplicate.title": "Tento soubor již byl nahrán",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Vyberte agenta a model",
   "prompt.toast.modelAgentRequired.description": "Před odesláním výzvy vyberte zástupce a model.",
   "prompt.toast.worktreeCreateFailed.title": "Vytvoření pracovního stromu se nezdařilo",

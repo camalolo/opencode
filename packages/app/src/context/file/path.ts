@@ -101,6 +101,15 @@ export function encodeFilePath(filepath: string): string {
     .join("/")
 }
 
+export function fileUrlToPath(input: string) {
+  if (!input.startsWith("file:")) return input
+  const url = new URL(input)
+  let pathname = decodeFilePath(url.pathname)
+  if (url.host) pathname = `//${url.host}${pathname}`
+  if (/^\/[A-Za-z]:\//.test(pathname)) pathname = pathname.slice(1)
+  return pathname
+}
+
 export function createPathHelpers(scope: () => string) {
   const normalize = (input: string) => {
     const root = scope()

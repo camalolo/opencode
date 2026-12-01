@@ -388,6 +388,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Neatbalstīts pielikums",
   "prompt.toast.pasteUnsupported.description": "Šeit var pievienot tikai attēlus, PDF vai teksta failus.",
   "prompt.toast.attachmentDuplicate.title": "Šis fails jau ir augšupielādēts",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Izvēlieties aģentu un modeli",
   "prompt.toast.modelAgentRequired.description": "Pirms nosūtīšanas izvēlieties aģentu un modeli.",
   "prompt.toast.worktreeCreateFailed.title": "Neizdevās izveidot darba koku",

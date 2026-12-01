@@ -387,6 +387,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Atașament neacceptat",
   "prompt.toast.pasteUnsupported.description": "Poți atașa doar imagini, PDF-uri sau fișiere text aici.",
   "prompt.toast.attachmentDuplicate.title": "Acest fișier a fost deja încărcat",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Selectează un agent și un model",
   "prompt.toast.modelAgentRequired.description": "Alege un agent și un model înainte de a trimite un prompt.",
   "prompt.toast.worktreeCreateFailed.title": "Nu s-a putut crea worktree-ul",

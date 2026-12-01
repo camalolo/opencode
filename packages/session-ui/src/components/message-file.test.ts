@@ -16,9 +16,10 @@ function file(part: Partial<FilePart> = {}): FilePart {
 }
 
 describe("message-file", () => {
-  test("treats data URLs as attachments", () => {
+  test("treats data and file URLs as attachments", () => {
     expect(attached(file({ url: "data:text/plain;base64,SGVsbG8=" }))).toBe(true)
-    expect(attached(file())).toBe(false)
+    expect(attached(file())).toBe(true)
+    expect(attached(file({ mime: "application/x-directory", url: "file:///repo/src" }))).toBe(false)
   })
 
   test("keeps data-backed file mentions inline", () => {

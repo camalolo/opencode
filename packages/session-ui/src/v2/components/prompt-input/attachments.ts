@@ -2,63 +2,7 @@ import { onMount } from "solid-js"
 import { makeEventListener } from "@solid-primitives/event-listener"
 import type { PromptInputV2Attachment, PromptInputV2Prompt } from "./types"
 
-const accepted = [
-  "image/png",
-  "image/jpeg",
-  "image/gif",
-  "image/webp",
-  "application/pdf",
-  "text/*",
-  "application/json",
-  "application/ld+json",
-  "application/toml",
-  "application/x-toml",
-  "application/x-yaml",
-  "application/xml",
-  "application/yaml",
-  ".c",
-  ".cc",
-  ".cjs",
-  ".conf",
-  ".cpp",
-  ".css",
-  ".csv",
-  ".cts",
-  ".env",
-  ".go",
-  ".gql",
-  ".graphql",
-  ".h",
-  ".hh",
-  ".hpp",
-  ".htm",
-  ".html",
-  ".ini",
-  ".java",
-  ".js",
-  ".json",
-  ".jsx",
-  ".log",
-  ".md",
-  ".mdx",
-  ".mjs",
-  ".mts",
-  ".py",
-  ".rb",
-  ".rs",
-  ".sass",
-  ".scss",
-  ".sh",
-  ".sql",
-  ".toml",
-  ".ts",
-  ".tsx",
-  ".txt",
-  ".xml",
-  ".yaml",
-  ".yml",
-  ".zsh",
-]
+export const MAX_ATTACHMENT_BYTES = 32 * 1024 * 1024
 
 type PromptTarget = {
   current: () => PromptInputV2Prompt
@@ -74,6 +18,7 @@ export type PromptInputV2AttachmentConfig = {
   directory: () => string
   isDialogActive: () => boolean
   warn: () => void
+  tooLarge: () => void
   duplicate: () => void
   onError: (error: unknown) => void
   readClipboardImage?: () => Promise<File | null>
@@ -98,6 +43,10 @@ export function createPromptInputV2Attachments(
   }
   const add = async (file: File, toast = true, target = capture(), clipboard = false) => {
     if (!target) return false
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      if (toast) input.tooLarge()
+      return false
+    }
     const mime = await attachmentMime(file)
     if (!mime) {
       if (toast) input.warn()
@@ -133,11 +82,13 @@ export function createPromptInputV2Attachments(
     return true
   }
   const addAttachments = async (files: File[], toast = true, target = capture()) => {
-    const found = await files.reduce(async (result, file) => {
+    const accepted = files.filter((file) => file.size <= MAX_ATTACHMENT_BYTES)
+    if (accepted.length !== files.length && toast) input.tooLarge()
+    const found = await accepted.reduce(async (result, file) => {
       const previous = await result
       return (await add(file, false, target)) || previous
     }, Promise.resolve(false))
-    if (!found && files.length > 0 && toast) input.warn()
+    if (!found && accepted.length > 0 && toast) input.warn()
     return found
   }
   const handlePaste = async (event: ClipboardEvent) => {
@@ -212,9 +163,7 @@ export function createPromptInputV2Attachments(
         fallback()
         return
       }
-      void input
-        .picker({ defaultPath: input.directory(), multiple: true, accept: accepted }, (file) => add(file))
-        .catch(input.onError)
+      void input.picker({ defaultPath: input.directory(), multiple: true }, (file) => add(file)).catch(input.onError)
     },
   }
 }
@@ -255,9 +204,9 @@ async function attachmentMime(file: File) {
     return "text/plain"
   }
   const bytes = new Uint8Array(await file.slice(0, 4096).arrayBuffer())
-  if (bytes.some((byte) => byte === 0)) return
+  if (bytes.some((byte) => byte === 0)) return type || "application/octet-stream"
   const control = bytes.filter((byte) => byte < 9 || (byte > 13 && byte < 32)).length
-  if (bytes.length > 0 && control / bytes.length > 0.3) return
+  if (bytes.length > 0 && control / bytes.length > 0.3) return type || "application/octet-stream"
   return "text/plain"
 }
 

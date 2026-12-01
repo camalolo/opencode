@@ -388,6 +388,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Неподржани прилог",
   "prompt.toast.pasteUnsupported.description": "Овде се могу приложити само слике, PDFс или текстуалне датотеке.",
   "prompt.toast.attachmentDuplicate.title": "Ова датотека је већ отпремљена",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Изаберите агента и модел",
   "prompt.toast.modelAgentRequired.description": "Одаберите агента и модел пре него што пошаљете упит.",
   "prompt.toast.worktreeCreateFailed.title": "Креирање радног стабла није успело",

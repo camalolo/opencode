@@ -390,6 +390,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Չաջակցվող հավելված",
   "prompt.toast.pasteUnsupported.description": "Այստեղ կարող են կցվել միայն պատկերներ, PDF կամ տեքստային ֆայլեր։",
   "prompt.toast.attachmentDuplicate.title": "Այս ֆայլն արդեն վերբեռնվել է",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Ընտրեք գործակալ և մոդել",
   "prompt.toast.modelAgentRequired.description": "Ընտրեք գործակալ և մոդել՝ նախքան հուշում ուղարկելը։",
   "prompt.toast.worktreeCreateFailed.title": "Չհաջողվեց ստեղծել աշխատանքային ծառը",

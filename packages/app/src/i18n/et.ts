@@ -387,6 +387,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Toetamata manus",
   "prompt.toast.pasteUnsupported.description": "Siia saab lisada ainult pilte, PDFs või tekstifaile.",
   "prompt.toast.attachmentDuplicate.title": "See fail on juba üles laaditud",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Valige agent ja mudel",
   "prompt.toast.modelAgentRequired.description": "Enne viipa saatmist valige agent ja mudel.",
   "prompt.toast.worktreeCreateFailed.title": "Tööpuu loomine ebaõnnestus",

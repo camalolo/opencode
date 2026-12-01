@@ -387,6 +387,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Nepodprta priloga",
   "prompt.toast.pasteUnsupported.description": "Sem lahko priložite samo slike, datoteke PDF ali besedilne datoteke.",
   "prompt.toast.attachmentDuplicate.title": "Ta datoteka je že naložena",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Izberite agenta in model",
   "prompt.toast.modelAgentRequired.description": "Preden pošljete poziv, izberite agenta in model.",
   "prompt.toast.worktreeCreateFailed.title": "Delovnega drevesa ni bilo mogoče ustvariti",

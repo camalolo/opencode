@@ -388,6 +388,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "پیوست پشتیبانی نشده است",
   "prompt.toast.pasteUnsupported.description": "فقط تصاویر، PDFs، یا فایل های متنی را می توان در اینجا پیوست کرد.",
   "prompt.toast.attachmentDuplicate.title": "این فایل قبلا آپلود شده است",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "یک عامل و مدل را انتخاب کنید",
   "prompt.toast.modelAgentRequired.description": "قبل از ارسال درخواست، یک عامل و مدل را انتخاب کنید.",
   "prompt.toast.worktreeCreateFailed.title": "ورک‌تری ایجاد نشد",

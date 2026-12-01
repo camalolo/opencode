@@ -30,6 +30,7 @@ import { SessionMessageTable } from "@opencode-ai/core/session/sql"
 import { LLM } from "../../src/session/llm"
 import { MessageV2 } from "../../src/session/message-v2"
 import { FSUtil } from "@opencode-ai/core/fs-util"
+import { Global } from "@opencode-ai/core/global"
 import { SessionCompaction } from "../../src/session/compaction"
 import { SessionSummary } from "../../src/session/summary"
 import { Instruction } from "../../src/session/instruction"
@@ -1003,6 +1004,126 @@ noLLMServer.instance.skip(
           expect.objectContaining({ type: "synthetic", text: "note content" }),
         ]),
       )
+    }),
+  { config: cfg },
+)
+
+noLLMServer.instance(
+  "inlines small text file parts",
+  () =>
+    Effect.gen(function* () {
+      const prompt = yield* SessionPrompt.Service
+      const sessions = yield* Session.Service
+      const session = yield* sessions.create({})
+      const content = "id,name\n1,small\n"
+
+      const msg = yield* prompt.prompt({
+        sessionID: session.id,
+        agent: "build",
+        noReply: true,
+        parts: [
+          {
+            type: "file",
+            mime: "text/plain",
+            filename: "small.csv",
+            url: `data:text/plain;base64,${Buffer.from(content).toString("base64")}`,
+          },
+        ],
+      })
+
+      const stored = yield* MessageV2.get({ sessionID: session.id, messageID: msg.info.id })
+      const file = stored.parts.find((part) => part.type === "file")
+      expect(file?.type === "file" && file.url.startsWith("data:")).toBe(true)
+      expect(stored.parts.some((part) => part.type === "text" && part.text === content)).toBe(true)
+
+      yield* sessions.remove(session.id)
+    }),
+  { config: cfg },
+)
+
+noLLMServer.instance(
+  "writes large text file parts to disk and points the model at the path",
+  () =>
+    Effect.gen(function* () {
+      const fsys = yield* FSUtil.Service
+      const prompt = yield* SessionPrompt.Service
+      const sessions = yield* Session.Service
+      const session = yield* sessions.create({})
+      const rows = Array.from({ length: 400 }, (_, index) => `${index},row-${index}`)
+      const content = `id,label\n${rows.join("\n")}\n`
+      expect(content.length).toBeGreaterThan(1024)
+
+      const msg = yield* prompt.prompt({
+        sessionID: session.id,
+        agent: "build",
+        noReply: true,
+        parts: [
+          {
+            type: "file",
+            mime: "text/plain",
+            filename: "large.csv",
+            url: `data:text/plain;base64,${Buffer.from(content).toString("base64")}`,
+          },
+        ],
+      })
+
+      const stored = yield* MessageV2.get({ sessionID: session.id, messageID: msg.info.id })
+      const file = stored.parts.find((part) => part.type === "file")
+      if (file?.type !== "file") throw new Error("expected file part")
+      const filepath = fileURLToPath(file.url)
+      expect(file.mime).toBe("text/plain")
+      expect(filepath.startsWith(path.join(Global.Path.tmp, "uploads", session.id, msg.info.id))).toBe(true)
+      expect(path.basename(filepath).endsWith("-large.csv")).toBe(true)
+      expect(yield* fsys.readFileString(filepath)).toBe(content)
+
+      const text = stored.parts.flatMap((part) => (part.type === "text" ? [part.text] : []))
+      expect(text.some((value) => value.includes(filepath))).toBe(true)
+      expect(text.some((value) => value.includes("row-0"))).toBe(true)
+      expect(text.some((value) => value.includes("row-399"))).toBe(false)
+
+      yield* fsys.remove(path.join(Global.Path.tmp, "uploads", session.id), { recursive: true })
+      yield* sessions.remove(session.id)
+    }),
+  { config: cfg },
+)
+
+noLLMServer.instance(
+  "writes binary file parts to disk without inlining content",
+  () =>
+    Effect.gen(function* () {
+      const fsys = yield* FSUtil.Service
+      const prompt = yield* SessionPrompt.Service
+      const sessions = yield* Session.Service
+      const session = yield* sessions.create({})
+      const bytes = Buffer.concat([Buffer.from([0x00, 0x01, 0x02, 0x03, 0xff]), Buffer.alloc(2048, 0x07)])
+
+      const msg = yield* prompt.prompt({
+        sessionID: session.id,
+        agent: "build",
+        noReply: true,
+        parts: [
+          {
+            type: "file",
+            mime: "application/octet-stream",
+            filename: "archive.bin",
+            url: `data:application/octet-stream;base64,${bytes.toString("base64")}`,
+          },
+        ],
+      })
+
+      const stored = yield* MessageV2.get({ sessionID: session.id, messageID: msg.info.id })
+      const file = stored.parts.find((part) => part.type === "file")
+      if (file?.type !== "file") throw new Error("expected file part")
+      const filepath = fileURLToPath(file.url)
+      expect(file.mime).toBe("text/plain")
+      expect(Buffer.from(yield* fsys.readFile(filepath))).toEqual(bytes)
+
+      const text = stored.parts.flatMap((part) => (part.type === "text" ? [part.text] : []))
+      expect(text.some((value) => value.includes(filepath))).toBe(true)
+      expect(text.some((value) => value.includes("not inlined"))).toBe(true)
+
+      yield* fsys.remove(path.join(Global.Path.tmp, "uploads", session.id), { recursive: true })
+      yield* sessions.remove(session.id)
     }),
   { config: cfg },
 )

@@ -27,6 +27,7 @@ import { useSync } from "@/context/sync"
 import { createSessionTabs } from "@/pages/session/helpers"
 import { showToast } from "@/utils/toast"
 import { PromptInputV2, type PromptInputV2Suggestion } from "@opencode-ai/session-ui/v2/prompt-input"
+import { MAX_ATTACHMENT_BYTES } from "@opencode-ai/session-ui/v2/prompt-input/attachments"
 import {
   createPromptInputV2Controller,
   createPromptInputV2State,
@@ -368,6 +369,13 @@ export function usePromptInputV2Controller(props: PromptInputV2ControllerProps):
         showToast({
           title: language.t("prompt.toast.pasteUnsupported.title"),
           description: language.t("prompt.toast.pasteUnsupported.description"),
+        }),
+      tooLarge: () =>
+        showToast({
+          title: language.t("prompt.toast.attachmentTooLarge.title"),
+          description: language.t("prompt.toast.attachmentTooLarge.description", {
+            max: `${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB`,
+          }),
         }),
       duplicate: () => showToast({ title: language.t("prompt.toast.attachmentDuplicate.title") }),
       onError: (error) =>

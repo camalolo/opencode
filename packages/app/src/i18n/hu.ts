@@ -392,6 +392,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Nem támogatott melléklet",
   "prompt.toast.pasteUnsupported.description": "Ide csak képeket, PDF-eket vagy szöveges fájlokat lehet csatolni.",
   "prompt.toast.attachmentDuplicate.title": "Ezt a fájlt már feltöltötték",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Válasszon egy ügynököt és modellt",
   "prompt.toast.modelAgentRequired.description": "A felszólítás elküldése előtt válasszon ügynököt és modellt.",
   "prompt.toast.worktreeCreateFailed.title": "Nem sikerült létrehozni a munkafát",

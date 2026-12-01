@@ -393,6 +393,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Nepalaikomas priedas",
   "prompt.toast.pasteUnsupported.description": "Čia galima pridėti tik vaizdus, ​​PDF arba tekstinius failus.",
   "prompt.toast.attachmentDuplicate.title": "Šis failas jau buvo įkeltas",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Pasirinkite agentą ir modelį",
   "prompt.toast.modelAgentRequired.description": "Prieš siųsdami raginimą, pasirinkite agentą ir modelį.",
   "prompt.toast.worktreeCreateFailed.title": "Nepavyko sukurti darbo medžio",

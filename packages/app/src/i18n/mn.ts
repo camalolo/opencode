@@ -391,6 +391,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Дэмжигдээгүй хавсралт",
   "prompt.toast.pasteUnsupported.description": "Энд зөвхөн зураг, PDFс, эсвэл текст файлыг хавсаргах боломжтой.",
   "prompt.toast.attachmentDuplicate.title": "Энэ файлыг аль хэдийн байршуулсан байна",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Агент болон загварыг сонгоно уу",
   "prompt.toast.modelAgentRequired.description": "Промпт илгээхээсээ өмнө агент болон загварыг сонгоно уу.",
   "prompt.toast.worktreeCreateFailed.title": "Git worktree үүсгэж чадсангүй",

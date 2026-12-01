@@ -392,6 +392,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Nepodržani privitak",
   "prompt.toast.pasteUnsupported.description": "Ovdje se mogu priložiti samo slike, PDF-ovi ili tekstualne datoteke.",
   "prompt.toast.attachmentDuplicate.title": "Ova datoteka je već učitana",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Odaberite agenta i model",
   "prompt.toast.modelAgentRequired.description": "Odaberite agenta i model prije slanja upita.",
   "prompt.toast.worktreeCreateFailed.title": "Izrada radnog stabla nije uspjela",

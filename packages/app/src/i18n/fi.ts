@@ -295,6 +295,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Liitettä ei tueta",
   "prompt.toast.pasteUnsupported.description": "Vain kuvia, PDF-tiedostoja tai tekstitiedostoja voi liittää tähän.",
   "prompt.toast.attachmentDuplicate.title": "Tämä tiedosto on jo ladattu",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Valitse agentti ja malli",
   "prompt.toast.modelAgentRequired.description": "Valitse agentti ja malli ennen kehotteen lähettämistä.",
   "prompt.toast.worktreeCreateFailed.title": "Työpuun luominen epäonnistui",

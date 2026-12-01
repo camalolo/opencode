@@ -387,6 +387,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Nepodporovaná príloha",
   "prompt.toast.pasteUnsupported.description": "Pripojiť možno len obrázky, PDF alebo textové súbory.",
   "prompt.toast.attachmentDuplicate.title": "Tento súbor už bol nahraný",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Vyberte agenta a model",
   "prompt.toast.modelAgentRequired.description": "Pred odoslaním výzvy vyberte agenta a model.",
   "prompt.toast.worktreeCreateFailed.title": "Nepodarilo sa vytvoriť pracovný strom",

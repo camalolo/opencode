@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { createPathHelpers, stripQueryAndHash, unquoteGitPath, encodeFilePath } from "./path"
+import { createPathHelpers, stripQueryAndHash, unquoteGitPath, encodeFilePath, fileUrlToPath } from "./path"
 
 describe("file path helpers", () => {
   test("normalizes file inputs against workspace root", () => {
@@ -379,5 +379,11 @@ describe("encodeFilePath", () => {
       expect(url.protocol).toBe("file:")
       expect(url.pathname).toContain("app.log")
     })
+  })
+
+  test("converts stored file URLs back to native paths", () => {
+    expect(fileUrlToPath("file:///tmp/opencode/uploads/a%20b.csv")).toBe("/tmp/opencode/uploads/a b.csv")
+    expect(fileUrlToPath("file:///C:/Users/test/a%20b.csv")).toBe("C:/Users/test/a b.csv")
+    expect(fileUrlToPath("data:text/plain;base64,SGVsbG8=")).toBe("data:text/plain;base64,SGVsbG8=")
   })
 })

@@ -388,6 +388,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Goldaw berilmeýän goşundy",
   "prompt.toast.pasteUnsupported.description": "Bu ýerde diňe suratlar, PDF ýa-da tekst faýllary birikdirilip bilner.",
   "prompt.toast.attachmentDuplicate.title": "Bu faýl eýýäm ýüklendi",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Agent we model saýlaň",
   "prompt.toast.modelAgentRequired.description": "Sorag ibermezden ozal agent we model saýlaň.",
   "prompt.toast.worktreeCreateFailed.title": "Git worktree döredip bolmady",

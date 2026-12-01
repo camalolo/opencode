@@ -1,5 +1,6 @@
 import type { FilePart, Project, ToolPart, UserMessage, VcsFileDiff } from "@opencode-ai/sdk/v2"
 import { getFilename } from "@opencode-ai/core/util/path"
+import { fileUrlToPath } from "@/context/file/path"
 import { useDialog } from "@opencode-ai/ui/context/dialog"
 import { createQuery, skipToken, useMutation, useQueryClient } from "@tanstack/solid-query"
 import {
@@ -1968,15 +1969,17 @@ export default function Page() {
   })
 
   // attachment bytes are embedded as a data URL, so downloading always works;
-  // revealing requires the on-disk path captured by the client that attached the file
+  // uploads stored on disk (file: URLs) can only be revealed by the platform
   const openAttachment = (file: FilePart) => {
+    const stored = file.url.startsWith("file:") ? fileUrlToPath(file.url) : undefined
     const download = () => {
+      if (stored) return
       const anchor = document.createElement("a")
       anchor.href = file.url
       anchor.download = getFilename(file.filename) || "attachment"
       anchor.click()
     }
-    const path = file.filename ?? ""
+    const path = stored ?? file.filename ?? ""
     const absolute = path.startsWith("/") || path.startsWith("\\\\") || /^[a-zA-Z]:[\\/]/.test(path)
     if (platform.revealPath && absolute) {
       void platform.revealPath(path).then(

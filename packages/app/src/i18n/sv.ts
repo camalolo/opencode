@@ -389,6 +389,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Bilaga som inte stöds",
   "prompt.toast.pasteUnsupported.description": "Endast bilder, PDF-filer eller textfiler kan bifogas här.",
   "prompt.toast.attachmentDuplicate.title": "Den här filen har redan laddats upp",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Välj en agent och modell",
   "prompt.toast.modelAgentRequired.description": "Välj en agent och modell innan du skickar en prompt.",
   "prompt.toast.worktreeCreateFailed.title": "Det gick inte att skapa worktree",

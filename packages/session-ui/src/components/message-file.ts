@@ -3,7 +3,8 @@ import { getFilename } from "@opencode-ai/core/util/path"
 import type { FilePart } from "@opencode-ai/sdk/v2"
 
 export function attached(part: FilePart) {
-  return part.url.startsWith("data:") && !inline(part)
+  if (part.mime === "application/x-directory") return false
+  return (part.url.startsWith("data:") || part.url.startsWith("file:")) && !inline(part)
 }
 
 export function inline(part: FilePart) {

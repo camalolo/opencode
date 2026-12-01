@@ -391,6 +391,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Неподдържан прикачен файл",
   "prompt.toast.pasteUnsupported.description": "Тук могат да се прикачват само изображения, PDF или текстови файлове.",
   "prompt.toast.attachmentDuplicate.title": "Този файл вече е качен",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Изберете агент и модел",
   "prompt.toast.modelAgentRequired.description": "Изберете агент и модел, преди да изпратите подкана.",
   "prompt.toast.worktreeCreateFailed.title": "Неуспешно създаване на работно дърво",

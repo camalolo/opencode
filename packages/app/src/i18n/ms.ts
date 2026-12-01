@@ -388,6 +388,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Lampiran tidak disokong",
   "prompt.toast.pasteUnsupported.description": "Hanya imej, PDF, atau fail teks boleh dilampirkan di sini.",
   "prompt.toast.attachmentDuplicate.title": "Fail ini telah dimuat naik",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Pilih ejen dan model",
   "prompt.toast.modelAgentRequired.description": "Pilih ejen dan model sebelum menghantar prompt.",
   "prompt.toast.worktreeCreateFailed.title": "Gagal mencipta worktree",

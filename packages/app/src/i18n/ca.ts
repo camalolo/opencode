@@ -390,6 +390,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Fitxer adjunt no compatible",
   "prompt.toast.pasteUnsupported.description": "Aquí només es poden adjuntar imatges, PDFs o fitxers de text.",
   "prompt.toast.attachmentDuplicate.title": "Aquest fitxer ja s'ha penjat",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Seleccioneu un agent i un model",
   "prompt.toast.modelAgentRequired.description": "Trieu un agent i un model abans d'enviar una sol·licitud.",
   "prompt.toast.worktreeCreateFailed.title": "No s'ha pogut crear l'arbre de treball",

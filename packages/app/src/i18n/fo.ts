@@ -387,6 +387,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Óstuðlað viðhefti",
   "prompt.toast.pasteUnsupported.description": "Bert myndir, PDFs, ella tekstfílur kunnu viðheftast her.",
   "prompt.toast.attachmentDuplicate.title": "Hendan fílan er longu løgd upp.",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Vel agent og modell",
   "prompt.toast.modelAgentRequired.description": "Vel agent og modell, áðrenn tú sendir ein prompt.",
   "prompt.toast.worktreeCreateFailed.title": "Tað eydnaðist ikki at stovna Git worktree",

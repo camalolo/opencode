@@ -297,6 +297,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "Allegato non supportato",
   "prompt.toast.pasteUnsupported.description": "Qui è possibile allegare solo immagini, PDF o file di testo.",
   "prompt.toast.attachmentDuplicate.title": "Questo file è già stato caricato",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "Seleziona un agente e un modello",
   "prompt.toast.modelAgentRequired.description": "Scegli un agente e un modello prima di inviare un prompt.",
   "prompt.toast.worktreeCreateFailed.title": "Impossibile creare il worktree",

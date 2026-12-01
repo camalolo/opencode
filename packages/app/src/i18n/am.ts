@@ -384,6 +384,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "የማይደገፍ ዓባሪ",
   "prompt.toast.pasteUnsupported.description": "ምስሎች፣ ፒዲኤፎች ወይም የጽሑፍ ፋይሎች ብቻ እዚህ ጋር ሊጣመሩ ይችላሉ።",
   "prompt.toast.attachmentDuplicate.title": "ይህ ፋይል አስቀድሞ ተሰቅሏል",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "ወኪል እና ሞዴል ይምረጡ",
   "prompt.toast.modelAgentRequired.description": "ፕሮምፕት ከመላክዎ በፊት ወኪል እና ሞዴል ይምረጡ።",
   "prompt.toast.worktreeCreateFailed.title": "Git worktree መፍጠር አልተሳካም",

@@ -395,6 +395,8 @@ export const dict = {
   "prompt.toast.pasteUnsupported.title": "असमर्थित अनुलग्नक",
   "prompt.toast.pasteUnsupported.description": "यहां केवल छवियां, PDFs, या टेक्स्ट फ़ाइलें संलग्न की जा सकती हैं।",
   "prompt.toast.attachmentDuplicate.title": "यह फ़ाइल पहले ही अपलोड की जा चुकी है",
+  "prompt.toast.attachmentTooLarge.title": "Attachment too large",
+  "prompt.toast.attachmentTooLarge.description": "Files larger than {{max}} can't be attached.",
   "prompt.toast.modelAgentRequired.title": "एक एजेंट और मॉडल चुनें",
   "prompt.toast.modelAgentRequired.description": "प्रॉम्प्ट भेजने से पहले एक एजेंट और मॉडल चुनें।",
   "prompt.toast.worktreeCreateFailed.title": "वर्कट्री बनाने में विफल",
