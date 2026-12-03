@@ -145,6 +145,30 @@ eviction or any upstream version bump. This copy is tracked and deploys with the
   New tools were smoke-tested against a throwaway doc (create → seed →
     find/regex → multi-op replace/delete/insert → style round-trip → table
     read → header segment → `writeControl` → failure/atomicity cases → trash).
+- `build/tools/docs.js` + `build/index.js` — docs tools round 2 (2026-12-03),
+  from feedback by an agent that used pass 1:
+  - `get_doc` — `includeRuns` adds per-run ranges with text styles (bold/italic/
+    underline/strikethrough, `fontSize` in points, `fontFamily`, hex
+    `foreground`/`background`, `link`, `baselineOffset`); `maxTextLength`
+    (default 400 per paragraph, 200 per cell; `-1` unlimited) with
+    `truncated: true` + `textLength` on clipped paragraphs/runs/cells; the
+    description now states the selected tab's elements are at the top level,
+    one tab at a time.
+  - `find_doc_text` — `normalizeWhitespace` matches soft line breaks (U+000B)
+    as `\n`, so text rebuilt from a Markdown/HTML export matches; length
+    preserving, so returned indices stay exact. Description warns that the live
+    text differs from exports (soft breaks, entity-encoded quotes).
+  - `edit_doc` — new `style` op (`bold`, `italic`, `underline`, `strikethrough`,
+    `fontSize`, `fontFamily`, `foreground`/`background` hex, `link`,
+    `baselineOffset`) on a `{find}` anchor or index range; `dryRun` validates
+    ranges/anchors and returns resolved ranges, per-op mini diffs and
+    `finalTextLengths` without writing; `onMissing: "error"|"warn"|"skip"`
+    (default `error` — a zero-match anchor now aborts instead of silently
+    succeeding; `warn` applies the rest and lists matches under `missing`);
+    `normalizeWhitespace` applies to anchors too.
+  - `scripts/smoke-docs.mjs` — live smoke test (creates a throwaway doc, runs
+    every round-1/round-2 path, then deletes it). Run from this directory with
+    `node scripts/smoke-docs.mjs`; all checks pass.
 
 ## Wiring
 

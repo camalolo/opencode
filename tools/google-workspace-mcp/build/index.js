@@ -446,20 +446,22 @@ const TOOL_DEFINITIONS = [
     // Docs tools
     {
         name: 'get_doc',
-        description: "Get a Google Doc's structured content with exact API indices: paragraphs (text, style, list info), tables (rows/cells with ranges), headers/footers/footnotes (segmentId), named ranges, inline objects and the tab list. Use it to plan edits, find_doc_text to locate text, and edit_doc to change it.",
+        description: "Get a Google Doc's structured content with exact API indices: paragraphs (text, style, list info, optional per-run styles), tables (rows/cells with ranges), headers/footers/footnotes (segmentId), named ranges, inline objects and the tab list. The selected tab's elements are at the top level, one tab at a time. Long paragraphs are truncated with truncated: true and textLength; pass maxTextLength to widen or -1 for full text. Use it to plan edits, find_doc_text to locate text, and edit_doc to change it.",
         inputSchema: {
             type: 'object',
             properties: {
                 documentId: { type: 'string', description: 'Google Doc document ID' },
                 tabId: { type: 'string', description: 'Tab to read (optional; defaults to the first tab). Call without tabId first to list all tabs.' },
                 includeStyles: { type: 'boolean', description: 'Include document style info (page size, margins, background) (default false)' },
+                includeRuns: { type: 'boolean', description: 'Include per-run text with exact ranges and text styles (bold, italic, colour, font, size, link) (default false)' },
+                maxTextLength: { type: 'number', description: 'Maximum characters of text per paragraph/run/cell (default 400 paragraphs, 200 cells); -1 for unlimited. Truncated items carry truncated: true and textLength.' },
             },
             required: ['documentId'],
         },
     },
     {
         name: 'find_doc_text',
-        description: 'Find occurrences of text in a Google Doc with their exact API indices (startIndex/endIndex), 1-based occurrence per segment, paragraph bounds and context. Literal substring by default, regex with regex:true. Overlapping matches are skipped. Indices shift after any edit, so re-find after editing. edit_doc accepts the same anchors directly.',
+        description: 'Find occurrences of text in a Google Doc with their exact API indices (startIndex/endIndex), 1-based occurrence per segment, paragraph bounds and context. Literal substring by default, regex with regex:true. Overlapping matches are skipped; a zero result is reported as totalMatches: 0. Matches the live document text: soft line breaks are U+000B and quotes are plain characters, while exports render soft breaks as \n and entity-encode quotes - strings rebuilt from an export may not match. Set normalizeWhitespace to treat soft breaks as \n (indices stay exact). Indices shift after any edit, so re-find after editing. edit_doc accepts the same anchors directly.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -469,27 +471,31 @@ const TOOL_DEFINITIONS = [
                 matchCase: { type: 'boolean', description: 'Case-sensitive search (default false)' },
                 maxResults: { type: 'number', description: 'Maximum matches to return (default 20, max 200)' },
                 tabId: { type: 'string', description: 'Tab to search (optional; defaults to the first tab). Headers, footers and footnotes of that tab are searched too and tagged with their segmentId.' },
+                normalizeWhitespace: { type: 'boolean', description: 'Treat soft line breaks (U+000B) as \n when matching, so text rebuilt from a Markdown/HTML export matches (default false; length-preserving, indices stay exact)' },
             },
             required: ['documentId', 'query'],
         },
     },
     {
         name: 'edit_doc',
-        description: 'Edit a Google Doc atomically: insert, delete and replace text in one batchUpdate call. Targets accept exact API indices or text anchors ({find, occurrence, matchCase}) resolved against the document as it is before this call. With raw index operations in one call, list higher indices first; anchors have no ordering constraint. For formatting, tables, images and other request types use docs_batch_update.',
+        description: 'Edit a Google Doc atomically in one batchUpdate call: insert/delete/replace text and apply text styles. Targets accept exact API indices or text anchors ({find, occurrence, matchCase}) resolved against the document as it is before this call. With raw index operations in one call, list higher indices first; anchors have no ordering constraint. Use dryRun first on risky edits: it validates ranges/anchors and returns per-operation diffs without writing. A zero-match anchor raises an error by default; set onMissing to "warn" or "skip". For tables, images and other request types use docs_batch_update.',
         inputSchema: {
             type: 'object',
             properties: {
                 documentId: { type: 'string', description: 'Google Doc document ID' },
                 tabId: { type: 'string', description: 'Tab to edit (optional; defaults to the first tab)' },
                 requiredRevisionId: { type: 'string', description: 'Fail the whole edit if the document changed since this revision (pass get_doc.revisionId)' },
+                dryRun: { type: 'boolean', description: 'Validate and report per-operation diffs, resolved ranges and finalTextLengths without writing anything (default false)' },
+                onMissing: { type: 'string', enum: ['error', 'warn', 'skip'], description: 'What to do when a find anchor matches nothing: error aborts the call (default), warn applies the other operations and lists it under missing, skip drops it silently' },
+                normalizeWhitespace: { type: 'boolean', description: 'Treat soft line breaks (U+000B) as \n when matching anchors, so text rebuilt from a Markdown/HTML export matches (default false; length-preserving)' },
                 operations: {
                     type: 'array',
                     maxItems: 100,
-                    description: 'Operations applied as one atomic batchUpdate. Anchor occurrences are 1-based per segment; the body is the default segment (segmentId targets a header/footer/footnote).',
+                    description: 'Operations applied as one atomic batchUpdate. Anchor occurrences are 1-based per segment; the body is the default segment (segmentId targets a header/footer/footnote). Ranges must not overlap and inserts must not land inside another operation\'s deleted range.',
                     items: {
                         type: 'object',
                         properties: {
-                            op: { type: 'string', enum: ['insert', 'delete', 'replace'] },
+                            op: { type: 'string', enum: ['insert', 'delete', 'replace', 'style'] },
                             text: { type: 'string', description: 'insert: text to insert (non-empty). replace: replacement text (empty string deletes the matches).' },
                             at: {
                                 description: 'insert: "start", "end" (default), {index: N} (1..bodyEndIndex-1), or an anchor {find, occurrence?, matchCase?, position?: "before"|"after" (default "before")}.',
@@ -500,7 +506,7 @@ const TOOL_DEFINITIONS = [
                                 ],
                             },
                             target: {
-                                description: 'delete: what to remove: {startIndex, endIndex} (exact indices) or an anchor {find, occurrence (1-based, default 1, or "all"), matchCase?}.',
+                                description: 'delete/style: what to affect: {startIndex, endIndex} (exact indices) or an anchor {find, occurrence (1-based, default 1 for delete and "all" for style, or "all"), matchCase?}.',
                                 anyOf: [
                                     { type: 'object', properties: { startIndex: { type: 'number' }, endIndex: { type: 'number' } }, required: ['startIndex', 'endIndex'] },
                                     { type: 'object', properties: { find: { type: 'string' }, occurrence: {}, matchCase: { type: 'boolean' } }, required: ['find'] },
@@ -509,6 +515,22 @@ const TOOL_DEFINITIONS = [
                             find: { type: 'string', description: 'replace: text to find (literal; case-insensitive unless matchCase).' },
                             occurrence: { description: 'replace: which match(es): 1-based number or "all" (default "all"). delete target: 1-based number (default 1) or "all".' },
                             matchCase: { type: 'boolean', description: 'Case-sensitive anchor matching (default false)' },
+                            style: {
+                                description: 'style: properties to apply to the target range(s); provide at least one.',
+                                type: 'object',
+                                properties: {
+                                    bold: { type: 'boolean' },
+                                    italic: { type: 'boolean' },
+                                    underline: { type: 'boolean' },
+                                    strikethrough: { type: 'boolean' },
+                                    fontSize: { type: 'number', description: 'Font size in points' },
+                                    fontFamily: { type: 'string', description: 'Font family, e.g. "Arial"' },
+                                    foreground: { type: 'string', description: 'Text colour as hex, e.g. "#FF6600"' },
+                                    background: { type: 'string', description: 'Highlight/background colour as hex, e.g. "#FFF2CC"' },
+                                    link: { type: 'string', description: 'http(s) URL to link the range to' },
+                                    baselineOffset: { type: 'string', enum: ['NONE', 'SUPERSCRIPT', 'SUBSCRIPT'], description: 'Superscript/subscript (NONE resets)' },
+                                },
+                            },
                             segmentId: { type: 'string', description: 'Edit a header/footer/footnote segment instead of the body (ids from get_doc or find_doc_text)' },
                         },
                         required: ['op'],

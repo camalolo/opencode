@@ -12,6 +12,11 @@ import { google } from 'googleapis';
 //     insertion index. A replacement is therefore "insert at the match end,
 //     then delete the original range": the new text inherits the replaced
 //     text's last-character style and shifts into the match's place.
+//   - anchors match the live document text: soft line breaks are U+000B,
+//     quotes are plain characters. Exports render soft breaks as \n and
+//     entity-encode quotes, so strings rebuilt from an export may not match.
+//     normalizeWhitespace maps U+000B to \n length-preserving, so every
+//     index stays exact.
 
 const MAX_ELEMENTS = 1000;
 const MAX_PARA_TEXT = 400;
@@ -103,7 +108,7 @@ function collectRuns(elements) {
                 for (const child of element.paragraph.elements || []) {
                     const start = child.startIndex ?? 0;
                     if (child.textRun) {
-                        runs.push({ text: child.textRun.content || '', start, end: child.endIndex });
+                        runs.push({ text: child.textRun.content || '', start, end: child.endIndex, style: child.textRun.textStyle });
                     } else if (child.inlineObjectElement) {
                         runs.push({ text: `[image:${child.inlineObjectElement.inlineObjectId}]`, start, end: child.endIndex });
                     } else if (child.footnoteReference) {
@@ -142,13 +147,15 @@ function collectParagraphs(elements) {
     return paragraphs;
 }
 
-function buildSearchable(segment) {
+function buildSearchable(segment, normalizeWhitespace = false) {
     const runs = collectRuns(segment.elements);
     const offsets = [];
     let text = '';
     for (const run of runs) {
+        // U+000B -> \n is 1:1 in UTF-16, so offset/index math stays exact.
+        const content = normalizeWhitespace ? run.text.replace(/\u000b/g, '\n') : run.text;
         offsets.push(text.length);
-        text += run.text;
+        text += content;
     }
     return { runs, offsets, text };
 }
@@ -219,6 +226,95 @@ function contextWindow(text, offset, length, max = MAX_CONTEXT) {
     return `${start > 0 ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
 }
 
+function offsetForDocIndex(searchable, index) {
+    for (let i = searchable.runs.length - 1; i >= 0; i--) {
+        const run = searchable.runs[i];
+        if (index >= run.start && index <= run.end) return searchable.offsets[i] + (index - run.start);
+    }
+    return searchable.text.length;
+}
+
+function rgbToHex(rgb) {
+    const channel = (value) => Math.round((value ?? 0) * 255).toString(16).padStart(2, '0');
+    return `#${channel(rgb.red)}${channel(rgb.green)}${channel(rgb.blue)}`;
+}
+
+function describeTextStyle(style) {
+    if (!style) return undefined;
+    const described = {};
+    for (const key of ['bold', 'italic', 'underline', 'strikethrough', 'baselineOffset']) {
+        if (style[key] != null) described[key] = style[key];
+    }
+    if (style.fontSize?.magnitude != null) described.fontSize = style.fontSize.magnitude;
+    if (style.weightedFontFamily?.fontFamily) described.fontFamily = style.weightedFontFamily.fontFamily;
+    if (style.foregroundColor?.color?.rgbColor) described.foreground = rgbToHex(style.foregroundColor.color.rgbColor);
+    if (style.backgroundColor?.color?.rgbColor) described.background = rgbToHex(style.backgroundColor.color.rgbColor);
+    if (style.link?.url) described.link = style.link.url;
+    return Object.keys(described).length ? described : undefined;
+}
+
+function hexToOptionalColor(value, field) {
+    const match = typeof value === 'string' && value.match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    if (!match) throw new Error(`style.${field} must be a hex color like "#FF6600" (got ${JSON.stringify(value)})`);
+    const hex = match[1].length === 3 ? match[1].split('').map((char) => char + char).join('') : match[1];
+    return {
+        color: {
+            rgbColor: {
+                red: parseInt(hex.slice(0, 2), 16) / 255,
+                green: parseInt(hex.slice(2, 4), 16) / 255,
+                blue: parseInt(hex.slice(4, 6), 16) / 255,
+            },
+        },
+    };
+}
+
+function buildTextStyle(style, label) {
+    if (!style || typeof style !== 'object') throw new Error(`${label}: style requires an object with at least one text style property`);
+    const textStyle = {};
+    const fields = [];
+    for (const key of ['bold', 'italic', 'underline', 'strikethrough']) {
+        if (style[key] !== undefined) {
+            textStyle[key] = Boolean(style[key]);
+            fields.push(key);
+        }
+    }
+    if (style.baselineOffset !== undefined) {
+        if (!['NONE', 'SUPERSCRIPT', 'SUBSCRIPT'].includes(style.baselineOffset)) {
+            throw new Error(`${label}: style.baselineOffset must be NONE, SUPERSCRIPT or SUBSCRIPT`);
+        }
+        textStyle.baselineOffset = style.baselineOffset;
+        fields.push('baselineOffset');
+    }
+    if (style.fontSize !== undefined) {
+        const magnitude = Number(style.fontSize);
+        if (!Number.isFinite(magnitude) || magnitude <= 0) throw new Error(`${label}: style.fontSize must be a positive number of points`);
+        textStyle.fontSize = { magnitude, unit: 'PT' };
+        fields.push('fontSize');
+    }
+    if (style.fontFamily !== undefined) {
+        if (typeof style.fontFamily !== 'string' || !style.fontFamily) throw new Error(`${label}: style.fontFamily must be a non-empty string`);
+        textStyle.weightedFontFamily = { fontFamily: style.fontFamily };
+        fields.push('weightedFontFamily');
+    }
+    if (style.foreground !== undefined) {
+        textStyle.foregroundColor = hexToOptionalColor(style.foreground, 'foreground');
+        fields.push('foregroundColor');
+    }
+    if (style.background !== undefined) {
+        textStyle.backgroundColor = hexToOptionalColor(style.background, 'background');
+        fields.push('backgroundColor');
+    }
+    if (style.link !== undefined) {
+        if (typeof style.link !== 'string' || !/^https?:\/\//i.test(style.link)) throw new Error(`${label}: style.link must be an http(s) URL`);
+        textStyle.link = { url: style.link };
+        fields.push('link');
+    }
+    if (!fields.length) {
+        throw new Error(`${label}: style needs at least one of bold, italic, underline, strikethrough, fontSize, fontFamily, foreground, background, link, baselineOffset`);
+    }
+    return { textStyle, fields: fields.join(',') };
+}
+
 function renderElements(elements) {
     const out = [];
     const walk = (items) => {
@@ -263,7 +359,14 @@ export function registerDocsTools(auth) {
     const docs = google.docs({ version: 'v1', auth });
     return {
         get_doc: async (args) => {
-            const { documentId, tabId, includeStyles = false } = args;
+            const { documentId, tabId, includeStyles = false, includeRuns = false } = args;
+            const textLimit = args.maxTextLength == null
+                ? MAX_PARA_TEXT
+                : (args.maxTextLength === -1 ? Number.POSITIVE_INFINITY : Number(args.maxTextLength));
+            if (textLimit !== Number.POSITIVE_INFINITY && (!Number.isFinite(textLimit) || textLimit <= 0)) {
+                throw new Error('maxTextLength must be a positive number of characters, or -1 for unlimited');
+            }
+            const cellTextLimit = args.maxTextLength == null ? MAX_CELL_TEXT : textLimit;
             const { doc, tabs, tab } = await loadDocument(docs, documentId, tabId);
             const documentTab = tab.documentTab;
             const elements = [];
@@ -274,14 +377,27 @@ export function registerDocsTools(auth) {
                     break;
                 }
                 if (element.paragraph) {
-                    const text = collectRuns([element]).map((run) => run.text).join('');
+                    const runs = collectRuns([element]);
+                    const text = runs.map((run) => run.text).join('');
                     const paragraph = {
                         kind: 'paragraph',
                         startIndex: element.startIndex ?? 0,
                         endIndex: element.endIndex,
                         style: element.paragraph.paragraphStyle?.namedStyleType,
-                        text: clamp(text, MAX_PARA_TEXT),
+                        text: clamp(text, textLimit),
                     };
+                    if (text.length > textLimit) {
+                        paragraph.truncated = true;
+                        paragraph.textLength = text.length;
+                    }
+                    if (includeRuns) {
+                        paragraph.runs = runs.map((run) => ({
+                            startIndex: run.start,
+                            endIndex: run.end,
+                            text: clamp(run.text, textLimit),
+                            ...(run.style ? { style: describeTextStyle(run.style) } : {}),
+                        }));
+                    }
                     if (element.paragraph.bullet) {
                         paragraph.list = {
                             listId: element.paragraph.bullet.listId,
@@ -293,14 +409,19 @@ export function registerDocsTools(auth) {
                     const cells = [];
                     for (const [rowIndex, row] of (element.table.tableRows || []).entries()) {
                         for (const [columnIndex, cell] of (row.tableCells || []).entries()) {
-                            const text = collectRuns(cell.content || []).map((run) => run.text).join('');
-                            cells.push({
+                            const text = collectRuns(cell.content || []).map((run) => run.text).join('').trim();
+                            const cellReport = {
                                 row: rowIndex,
                                 column: columnIndex,
                                 startIndex: cell.startIndex ?? 0,
                                 endIndex: cell.endIndex,
-                                text: clamp(text.trim(), MAX_CELL_TEXT),
-                            });
+                                text: clamp(text, cellTextLimit),
+                            };
+                            if (text.length > cellTextLimit) {
+                                cellReport.truncated = true;
+                                cellReport.textLength = text.length;
+                            }
+                            cells.push(cellReport);
                         }
                     }
                     elements.push({
@@ -362,7 +483,7 @@ export function registerDocsTools(auth) {
             return result;
         },
         find_doc_text: async (args) => {
-            const { documentId, query, regex = false, matchCase = false, tabId } = args;
+            const { documentId, query, regex = false, matchCase = false, tabId, normalizeWhitespace = false } = args;
             if (typeof query !== 'string' || !query.length) throw new Error('query: non-empty string required');
             const maxResults = Math.max(1, Math.min(MAX_MATCHES, Number(args.maxResults) || 20));
             const matcher = compileMatcher(query, Boolean(regex), Boolean(matchCase));
@@ -370,7 +491,7 @@ export function registerDocsTools(auth) {
             const matches = [];
             let total = 0;
             for (const segment of documentSegments(tab)) {
-                const searchable = buildSearchable(segment);
+                const searchable = buildSearchable(segment, Boolean(normalizeWhitespace));
                 const paragraphs = collectParagraphs(segment.elements);
                 let occurrence = 0;
                 for (const hit of findMatches(searchable, matcher)) {
@@ -403,6 +524,7 @@ export function registerDocsTools(auth) {
                 query,
                 regex: Boolean(regex),
                 matchCase: Boolean(matchCase),
+                normalizeWhitespace: Boolean(normalizeWhitespace),
                 totalMatches: total,
                 returned: matches.length,
                 truncated: total > matches.length,
@@ -410,7 +532,11 @@ export function registerDocsTools(auth) {
             };
         },
         edit_doc: async (args) => {
-            const { documentId, tabId, requiredRevisionId, operations } = args;
+            const { documentId, tabId, requiredRevisionId, operations, dryRun = false, normalizeWhitespace = false } = args;
+            const onMissing = args.onMissing == null ? 'error' : args.onMissing;
+            if (!['error', 'warn', 'skip'].includes(onMissing)) {
+                throw new Error(`onMissing must be "error", "warn" or "skip" (got ${JSON.stringify(args.onMissing)})`);
+            }
             if (!Array.isArray(operations) || operations.length === 0) throw new Error('operations: non-empty array required');
             if (operations.length > MAX_OPS) throw new Error(`operations: at most ${MAX_OPS} per call`);
             const { tab } = await loadDocument(docs, documentId, tabId);
@@ -418,7 +544,10 @@ export function registerDocsTools(auth) {
             const searchables = new Map();
             const units = [];
             const applied = [];
+            const missing = [];
+            const resolved = [];
 
+            const segmentLabel = (segment) => (segment.segmentId ? `${segment.type} (${segment.segmentId})` : segment.type);
             const pickSegment = (segmentId) => {
                 if (!segmentId) return segments[0];
                 const segment = segments.find((candidate) => candidate.segmentId === segmentId);
@@ -429,28 +558,36 @@ export function registerDocsTools(auth) {
             };
             const searchableFor = (segment) => {
                 const key = segment.segmentId || 'body';
-                if (!searchables.has(key)) searchables.set(key, buildSearchable(segment));
+                if (!searchables.has(key)) searchables.set(key, buildSearchable(segment, Boolean(normalizeWhitespace)));
                 return searchables.get(key);
             };
-            const anchoredRanges = (segment, find, occurrence, matchCase) => {
+            const anchoredRanges = (segment, find, occurrence, matchCase, label) => {
                 if (typeof find !== 'string' || !find.length) throw new Error('anchor requires a non-empty "find" string');
                 const searchable = searchableFor(segment);
                 const hits = findMatches(searchable, compileMatcher(find, false, Boolean(matchCase)));
                 if (!hits.length) {
-                    throw new Error(`No match for "${find}" in ${segment.type}${segment.segmentId ? ` (${segment.segmentId})` : ''}`);
+                    if (onMissing === 'error') throw new Error(`No match for "${find}" in ${segmentLabel(segment)}${label ? ` (${label})` : ''}`);
+                    if (onMissing === 'warn') missing.push({ operation: label, find, segment: segmentLabel(segment) });
+                    return [];
                 }
                 const wanted = occurrence == null ? 1 : occurrence;
                 let picked = hits;
                 if (wanted !== 'all') {
                     if (!Number.isInteger(wanted) || wanted < 1) throw new Error(`occurrence must be a positive integer or "all" (got ${JSON.stringify(wanted)})`);
-                    if (wanted > hits.length) throw new Error(`Only ${hits.length} match(es) for "${find}" in ${segment.type}; occurrence ${wanted} requested`);
+                    if (wanted > hits.length) throw new Error(`Only ${hits.length} match(es) for "${find}" in ${segmentLabel(segment)}; occurrence ${wanted} requested`);
                     picked = [hits[wanted - 1]];
                 }
                 return picked.map((hit) => {
                     const start = docIndexForOffset(searchable, hit.offset);
                     const end = docIndexForOffset(searchable, hit.offset + hit.length);
                     if (start == null || end == null) throw new Error(`Cannot map match for "${find}" to document indices`);
-                    return { start, end };
+                    return {
+                        start,
+                        end,
+                        startOffset: offsetForDocIndex(searchable, start),
+                        endOffset: offsetForDocIndex(searchable, end),
+                        text: searchable.text.slice(hit.offset, hit.offset + hit.length),
+                    };
                 });
             };
             const assertIndexFree = (index) => {
@@ -465,9 +602,37 @@ export function registerDocsTools(auth) {
                     if (!unit.deleteRange) continue;
                     const other = unit.deleteRange;
                     if (range.start < other.end && other.start < range.end) {
-                        throw new Error(`delete range ${range.start}-${range.end} overlaps delete range ${other.start}-${other.end} of an earlier operation; merge them or split these edits into separate calls`);
+                        throw new Error(`range ${range.start}-${range.end} overlaps range ${other.start}-${other.end} of an earlier operation; merge them or split these edits into separate calls`);
                     }
                 }
+            };
+            const targetRanges = (segment, target, defaultOccurrence, label) => {
+                if (!target || typeof target !== 'object') throw new Error(`${label}: target required ({startIndex,endIndex} or {find, ...})`);
+                if (typeof target.find === 'string') {
+                    return anchoredRanges(segment, target.find, target.occurrence == null ? defaultOccurrence : target.occurrence, target.matchCase, label);
+                }
+                if (!Number.isInteger(target.startIndex) || !Number.isInteger(target.endIndex)) {
+                    throw new Error(`${label}: target needs integer startIndex and endIndex, or a {find} anchor`);
+                }
+                const searchable = searchableFor(segment);
+                const startOffset = offsetForDocIndex(searchable, target.startIndex);
+                const endOffset = offsetForDocIndex(searchable, target.endIndex);
+                return [{
+                    start: target.startIndex,
+                    end: target.endIndex,
+                    startOffset,
+                    endOffset,
+                    text: searchable.text.slice(startOffset, endOffset),
+                }];
+            };
+            const matchList = (ranges) => ranges.map((range) => ({ startIndex: range.start, endIndex: range.end, text: clamp(range.text, 60) }));
+            const diffFor = (original, sim) => {
+                const lead = 60;
+                const tail = 60;
+                const before = original.slice(Math.max(0, sim.atOffset - lead), sim.atOffset);
+                const removed = original.slice(sim.atOffset, sim.endOffset);
+                const after = original.slice(sim.endOffset, sim.endOffset + tail);
+                return `${before.length === lead ? '…' : ''}${before}${removed ? `[-${clamp(removed, 80)}+]` : ''}${sim.insertText ? `[+${clamp(sim.insertText, 120)}]` : ''}${after}${after.length === tail ? '…' : ''}`;
             };
 
             operations.forEach((op, opIndex) => {
@@ -475,87 +640,137 @@ export function registerDocsTools(auth) {
                 if (!op || typeof op !== 'object') throw new Error(`${label}: operation must be an object`);
                 const segment = pickSegment(op.segmentId);
                 const segmentEnd = segmentEndIndex(segment);
+                const min = segmentMinIndex(segment);
+                const segKey = segment.segmentId || 'body';
+                const record = (entry, sims) => resolved.push({ index: opIndex + 1, segKey, sims, entry });
+
                 if (op.op === 'insert') {
                     if (typeof op.text !== 'string' || !op.text.length) throw new Error(`${label}: insert requires non-empty "text"`);
                     const at = op.at !== undefined ? op.at : (op.index != null ? { index: op.index } : 'end');
+                    const searchable = searchableFor(segment);
                     if (at === 'end') {
-                        units.push({ sortIndex: Infinity, requests: [{ insertText: { text: op.text, endOfSegmentLocation: endOfSegmentFields(segment, tabId) } }] });
+                        const sim = { segKey, atOffset: searchable.text.length, endOffset: searchable.text.length, insertText: op.text };
+                        units.push({ sortIndex: Infinity, requests: [{ insertText: { text: op.text, endOfSegmentLocation: endOfSegmentFields(segment, tabId) } }], sim });
+                        record({ op: 'insert', at: 'end', addedCharacters: op.text.length }, [sim]);
                         applied.push({ op: 'insert', at: 'end', characters: op.text.length });
                         return;
                     }
                     let index;
-                    if (at === 'start') index = segmentMinIndex(segment);
+                    if (at === 'start') index = min;
                     else if (typeof at === 'number') index = at;
                     else if (at && typeof at === 'object' && typeof at.index === 'number') index = at.index;
                     else if (at && typeof at === 'object' && typeof at.find === 'string') {
-                        const [range] = anchoredRanges(segment, at.find, at.occurrence, at.matchCase);
+                        const [range] = anchoredRanges(segment, at.find, at.occurrence, at.matchCase, label);
+                        if (!range) return;
                         index = at.position === 'after' ? range.end : range.start;
                     } else {
                         throw new Error(`${label}: invalid "at"; use "start", "end", {index} or {find, position}`);
                     }
-                    const min = segmentMinIndex(segment);
                     if (!Number.isInteger(index) || index < min || index > segmentEnd - 1) {
                         throw new Error(`${label}: insert index ${index} out of range (valid: ${min}..${segmentEnd - 1} for the ${segment.type})`);
                     }
                     assertIndexFree(index);
-                    units.push({ sortIndex: index, requests: [{ insertText: { text: op.text, location: locationFields(index, segment, tabId) } }] });
+                    const atOffset = offsetForDocIndex(searchable, index);
+                    const sim = { segKey, atOffset, endOffset: atOffset, insertText: op.text };
+                    units.push({ sortIndex: index, requests: [{ insertText: { text: op.text, location: locationFields(index, segment, tabId) } }], sim });
+                    record({ op: 'insert', at: index, addedCharacters: op.text.length }, [sim]);
                     applied.push({ op: 'insert', index, characters: op.text.length });
                     return;
                 }
                 if (op.op === 'delete') {
-                    const target = op.target;
-                    if (!target || typeof target !== 'object') throw new Error(`${label}: delete requires "target" ({startIndex,endIndex} or {find, ...})`);
-                    let ranges;
-                    if (typeof target.find === 'string') {
-                        ranges = anchoredRanges(segment, target.find, target.occurrence == null ? 1 : target.occurrence, target.matchCase);
-                    } else {
-                        if (!Number.isInteger(target.startIndex) || !Number.isInteger(target.endIndex)) throw new Error(`${label}: delete target needs integer startIndex and endIndex`);
-                        ranges = [{ start: target.startIndex, end: target.endIndex }];
-                    }
-                    const min = segmentMinIndex(segment);
+                    const ranges = targetRanges(segment, op.target, 1, label);
+                    if (!ranges.length) return;
                     for (const range of ranges) {
                         if (range.start < min || range.end <= range.start || range.end > segmentEnd - 1) {
                             throw new Error(`${label}: range ${range.start}-${range.end} out of bounds (deletable indices: ${min}..${segmentEnd - 1} for the ${segment.type})`);
                         }
                         assertRangeFree(range);
-                        units.push({ sortIndex: range.start, deleteRange: range, requests: [{ deleteContentRange: { range: rangeFields(range.start, range.end, segment, tabId) } }] });
+                        const sim = { segKey, atOffset: range.startOffset, endOffset: range.endOffset, insertText: '' };
+                        units.push({ sortIndex: range.start, deleteRange: range, requests: [{ deleteContentRange: { range: rangeFields(range.start, range.end, segment, tabId) } }], sim });
                     }
+                    record({ op: 'delete', matches: matchList(ranges), removedCharacters: ranges.reduce((sum, range) => sum + (range.end - range.start), 0) }, ranges.map((range) => ({ segKey, atOffset: range.startOffset, endOffset: range.endOffset, insertText: '' })));
                     applied.push({ op: 'delete', ranges: ranges.map((range) => `${range.start}-${range.end}`), count: ranges.length });
                     return;
                 }
                 if (op.op === 'replace') {
                     if (typeof op.find !== 'string' || !op.find.length) throw new Error(`${label}: replace requires a non-empty "find" string`);
                     if (typeof op.text !== 'string') throw new Error(`${label}: replace requires "text" (use "" to delete the matches)`);
-                    const ranges = anchoredRanges(segment, op.find, op.occurrence == null ? 'all' : op.occurrence, op.matchCase);
+                    const ranges = anchoredRanges(segment, op.find, op.occurrence == null ? 'all' : op.occurrence, op.matchCase, label);
+                    if (!ranges.length) return;
                     for (const range of ranges) {
-                        if (range.start < segmentMinIndex(segment) || range.end > segmentEnd - 1) throw new Error(`${label}: match ${range.start}-${range.end} is out of editable bounds`);
+                        if (range.start < min || range.end > segmentEnd - 1) throw new Error(`${label}: match ${range.start}-${range.end} is out of editable bounds`);
                         assertRangeFree(range);
-                        if (op.text.length) {
-                            units.push({
-                                sortIndex: range.start,
-                                deleteRange: range,
-                                requests: [
-                                    { insertText: { text: op.text, location: locationFields(range.end, segment, tabId) } },
-                                    { deleteContentRange: { range: rangeFields(range.start, range.end, segment, tabId) } },
-                                ],
-                            });
-                        } else {
-                            units.push({ sortIndex: range.start, deleteRange: range, requests: [{ deleteContentRange: { range: rangeFields(range.start, range.end, segment, tabId) } }] });
-                        }
+                        const requests = op.text.length
+                            ? [
+                                { insertText: { text: op.text, location: locationFields(range.end, segment, tabId) } },
+                                { deleteContentRange: { range: rangeFields(range.start, range.end, segment, tabId) } },
+                            ]
+                            : [{ deleteContentRange: { range: rangeFields(range.start, range.end, segment, tabId) } }];
+                        const sim = { segKey, atOffset: range.startOffset, endOffset: range.endOffset, insertText: op.text };
+                        units.push({ sortIndex: range.start, deleteRange: range, requests, sim });
                     }
+                    record({ op: 'replace', find: op.find, matches: matchList(ranges), addedCharacters: op.text.length * ranges.length }, ranges.map((range) => ({ segKey, atOffset: range.startOffset, endOffset: range.endOffset, insertText: op.text })));
                     applied.push({ op: 'replace', find: op.find, replaced: ranges.length });
                     return;
                 }
-                throw new Error(`${label}: unknown op; allowed: insert, delete, replace (use docs_batch_update for other request types)`);
+                if (op.op === 'style') {
+                    const built = buildTextStyle(op.style, label);
+                    const ranges = targetRanges(segment, op.target, 'all', label);
+                    if (!ranges.length) return;
+                    for (const range of ranges) {
+                        if (range.start < min || range.end <= range.start || range.end > segmentEnd - 1) {
+                            throw new Error(`${label}: range ${range.start}-${range.end} out of bounds (styleable indices: ${min}..${segmentEnd - 1} for the ${segment.type})`);
+                        }
+                        assertRangeFree(range);
+                        units.push({ sortIndex: range.start, requests: [{ updateTextStyle: { range: rangeFields(range.start, range.end, segment, tabId), textStyle: built.textStyle, fields: built.fields } }] });
+                    }
+                    record({ op: 'style', matches: matchList(ranges), style: built.textStyle, fields: built.fields });
+                    applied.push({ op: 'style', styled: ranges.length, fields: built.fields });
+                    return;
+                }
+                throw new Error(`${label}: unknown op; allowed: insert, delete, replace, style (use docs_batch_update for other request types)`);
             });
 
-            if (!units.length) throw new Error('edit_doc: no edits produced');
+            if (dryRun) {
+                const finalTextLengths = {};
+                for (const [key, searchable] of searchables) {
+                    let text = searchable.text;
+                    const edits = units.filter((unit) => unit.sim && unit.sim.segKey === key).map((unit) => unit.sim);
+                    edits.sort((left, right) => right.atOffset - left.atOffset);
+                    for (const edit of edits) text = text.slice(0, edit.atOffset) + edit.insertText + text.slice(edit.endOffset);
+                    finalTextLengths[key] = text.length;
+                }
+                const operationsReport = resolved.map((item) => {
+                    const report = { index: item.index, ...item.entry };
+                    if (item.sims.length) {
+                        const original = searchables.get(item.segKey).text;
+                        report.diffs = item.sims.slice(0, 3).map((sim) => diffFor(original, sim));
+                        if (item.sims.length > 3) report.diffsTruncated = `${item.sims.length - 3} more diff(s) not shown`;
+                    }
+                    return report;
+                });
+                return {
+                    dryRun: true,
+                    documentId,
+                    tabId: tab.tabId,
+                    tabTitle: tab.title,
+                    valid: true,
+                    note: 'nothing was written; run again without dryRun to apply',
+                    operations: operationsReport,
+                    missing: missing.length ? missing : undefined,
+                    finalTextLengths,
+                };
+            }
+
+            if (!units.length) {
+                return { documentId, tabId: tab.tabId, applied, missing: missing.length ? missing : undefined, requestCount: 0 };
+            }
             units.sort((left, right) => right.sortIndex - left.sortIndex);
             const requests = units.flatMap((unit) => unit.requests);
             const requestBody = { requests };
             if (requiredRevisionId) requestBody.writeControl = { requiredRevisionId };
             await docs.documents.batchUpdate({ documentId, requestBody });
-            return { documentId, tabId: tab.tabId, applied, requestCount: requests.length };
+            return { documentId, tabId: tab.tabId, applied, missing: missing.length ? missing : undefined, requestCount: requests.length };
         },
         docs_batch_update: async (args) => {
             const { documentId, requests, requiredRevisionId } = args;
