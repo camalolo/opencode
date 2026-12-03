@@ -101,6 +101,50 @@ eviction or any upstream version bump. This copy is tracked and deploys with the
   flow; `auto` falls back to it (then device flow) only when no public URL is
   configured. The auth dir defaults to `~/.google-workspace-mcp` and is
   overridable with `GOOGLE_WORKSPACE_MCP_AUTH_DIR`.
+- `build/tools/docs.js` — document editing (2026-12-03, pass 1 of a larger docs
+  plan). Upstream only had `list_doc_structure` (top-level body elements),
+  `read_doc_text` (body paragraphs only), `create_doc` and `append_doc_text`
+  (`endIndex - 1` arithmetic), i.e. no way to insert at a position, delete a
+  range, search & replace, or style text without hand-writing `batchUpdate`
+  JSON. Now:
+  - `get_doc` (replaces `list_doc_structure`) — structured, index-accurate read
+    per tab: paragraphs (text, named style, bullet/list info), tables with
+    per-cell ranges+text, table-of-contents/section-break elements, headers/
+    footers/footnotes as segments (segmentId, bounds, text), named ranges,
+    inline objects, tab list, `revisionId`; `includeStyles` adds
+    `documentStyle`/`sectionStyle`. Elements/text are capped (`MAX_ELEMENTS`,
+    `MAX_PARA_TEXT`) so huge docs cannot flood the model context.
+  - `find_doc_text` — literal or regex (JavaScript) search across body, headers,
+    footers and footnotes; returns exact `startIndex`/`endIndex`, 1-based
+    per-segment `occurrence`, paragraph bounds and a context window.
+    Non-overlapping matches, index mapping via a run/offset table (UTF-16
+    indices line up with JS string offsets, so no Unicode offset math needed).
+  - `edit_doc` — atomic multi-operation edit: `insert` / `delete` / `replace`,
+    targeted by exact indices or by text anchors (`{find, occurrence,
+    matchCase}`), plus `segmentId` for headers/footers/footnotes, `at:
+    "start"|"end"` and `position: "before"|"after"` for inserts, and
+    `requiredRevisionId` optimistic locking. Anchors resolve against one
+    pre-edit snapshot; units are emitted highest-index-first; deletes that
+    overlap another op's delete range and inserts inside one are rejected
+    before anything is sent, so a bad batch changes nothing. `replace` defaults
+    to `occurrence: "all"`.
+  - `docs_batch_update` — raw `batchUpdate` passthrough (the escape hatch for
+    styles, tables, images, named ranges, page breaks, tabs, ...).
+  - `read_doc_text` now walks all tabs (titled), renders tables as markdown rows
+    and takes `includeHeaders`/`includeFootnotes`; `append_doc_text` uses
+    `endOfSegmentLocation` instead of last-element arithmetic; `create_doc`
+    returns the document URL. Tools: 55 → 58 definitions.
+  API quirks encoded in the code (learned by live testing):
+  - proto3 omits an index of `0`, so a missing `startIndex` means 0. Body
+    content starts at 1 (implicit leading section break at `[0,1)`); headers,
+    footers and footnotes start at 0 — `segmentMinIndex()`.
+  - `insertText` inherits the style of the character *preceding* the insertion
+    index, so a style-preserving `replace` inserts at the match end and then
+    deletes the original range (verified: bold text stays bold).
+  - `createHeader`/`createFooter` need an explicit `type: "DEFAULT"`.
+  New tools were smoke-tested against a throwaway doc (create → seed →
+    find/regex → multi-op replace/delete/insert → style round-trip → table
+    read → header segment → `writeControl` → failure/atomicity cases → trash).
 
 ## Wiring
 

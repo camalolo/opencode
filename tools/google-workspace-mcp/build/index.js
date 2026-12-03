@@ -445,23 +445,102 @@ const TOOL_DEFINITIONS = [
     },
     // Docs tools
     {
-        name: 'list_doc_structure',
-        description: 'List high-level structure of a Google Doc',
+        name: 'get_doc',
+        description: "Get a Google Doc's structured content with exact API indices: paragraphs (text, style, list info), tables (rows/cells with ranges), headers/footers/footnotes (segmentId), named ranges, inline objects and the tab list. Use it to plan edits, find_doc_text to locate text, and edit_doc to change it.",
         inputSchema: {
             type: 'object',
             properties: {
                 documentId: { type: 'string', description: 'Google Doc document ID' },
+                tabId: { type: 'string', description: 'Tab to read (optional; defaults to the first tab). Call without tabId first to list all tabs.' },
+                includeStyles: { type: 'boolean', description: 'Include document style info (page size, margins, background) (default false)' },
             },
             required: ['documentId'],
         },
     },
     {
-        name: 'read_doc_text',
-        description: 'Read plain text content from a Google Doc',
+        name: 'find_doc_text',
+        description: 'Find occurrences of text in a Google Doc with their exact API indices (startIndex/endIndex), 1-based occurrence per segment, paragraph bounds and context. Literal substring by default, regex with regex:true. Overlapping matches are skipped. Indices shift after any edit, so re-find after editing. edit_doc accepts the same anchors directly.',
         inputSchema: {
             type: 'object',
             properties: {
                 documentId: { type: 'string', description: 'Google Doc document ID' },
+                query: { type: 'string', description: 'Text to search for (literal substring, or regex when regex is true)' },
+                regex: { type: 'boolean', description: 'Treat query as a JavaScript regex (default false)' },
+                matchCase: { type: 'boolean', description: 'Case-sensitive search (default false)' },
+                maxResults: { type: 'number', description: 'Maximum matches to return (default 20, max 200)' },
+                tabId: { type: 'string', description: 'Tab to search (optional; defaults to the first tab). Headers, footers and footnotes of that tab are searched too and tagged with their segmentId.' },
+            },
+            required: ['documentId', 'query'],
+        },
+    },
+    {
+        name: 'edit_doc',
+        description: 'Edit a Google Doc atomically: insert, delete and replace text in one batchUpdate call. Targets accept exact API indices or text anchors ({find, occurrence, matchCase}) resolved against the document as it is before this call. With raw index operations in one call, list higher indices first; anchors have no ordering constraint. For formatting, tables, images and other request types use docs_batch_update.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                documentId: { type: 'string', description: 'Google Doc document ID' },
+                tabId: { type: 'string', description: 'Tab to edit (optional; defaults to the first tab)' },
+                requiredRevisionId: { type: 'string', description: 'Fail the whole edit if the document changed since this revision (pass get_doc.revisionId)' },
+                operations: {
+                    type: 'array',
+                    maxItems: 100,
+                    description: 'Operations applied as one atomic batchUpdate. Anchor occurrences are 1-based per segment; the body is the default segment (segmentId targets a header/footer/footnote).',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            op: { type: 'string', enum: ['insert', 'delete', 'replace'] },
+                            text: { type: 'string', description: 'insert: text to insert (non-empty). replace: replacement text (empty string deletes the matches).' },
+                            at: {
+                                description: 'insert: "start", "end" (default), {index: N} (1..bodyEndIndex-1), or an anchor {find, occurrence?, matchCase?, position?: "before"|"after" (default "before")}.',
+                                anyOf: [
+                                    { type: 'string', enum: ['start', 'end'] },
+                                    { type: 'object', properties: { index: { type: 'number' } }, required: ['index'] },
+                                    { type: 'object', properties: { find: { type: 'string' }, occurrence: {}, matchCase: { type: 'boolean' }, position: { type: 'string', enum: ['before', 'after'] } }, required: ['find'] },
+                                ],
+                            },
+                            target: {
+                                description: 'delete: what to remove: {startIndex, endIndex} (exact indices) or an anchor {find, occurrence (1-based, default 1, or "all"), matchCase?}.',
+                                anyOf: [
+                                    { type: 'object', properties: { startIndex: { type: 'number' }, endIndex: { type: 'number' } }, required: ['startIndex', 'endIndex'] },
+                                    { type: 'object', properties: { find: { type: 'string' }, occurrence: {}, matchCase: { type: 'boolean' } }, required: ['find'] },
+                                ],
+                            },
+                            find: { type: 'string', description: 'replace: text to find (literal; case-insensitive unless matchCase).' },
+                            occurrence: { description: 'replace: which match(es): 1-based number or "all" (default "all"). delete target: 1-based number (default 1) or "all".' },
+                            matchCase: { type: 'boolean', description: 'Case-sensitive anchor matching (default false)' },
+                            segmentId: { type: 'string', description: 'Edit a header/footer/footnote segment instead of the body (ids from get_doc or find_doc_text)' },
+                        },
+                        required: ['op'],
+                    },
+                },
+            },
+            required: ['documentId', 'operations'],
+        },
+    },
+    {
+        name: 'docs_batch_update',
+        description: 'Run raw Google Docs API batchUpdate requests (insertText, deleteContentRange, updateTextStyle, updateParagraphStyle, createParagraphBullets, insertTable, insertTableRow, insertTableColumn, insertInlineImage, insertPageBreak, createNamedRange, createHeader, updateDocumentStyle, ...). Escape hatch for document operations edit_doc does not model. Requests apply in order; with raw indices, send highest index first because earlier requests shift later indices.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                documentId: { type: 'string', description: 'Google Doc document ID' },
+                requests: { type: 'array', items: { type: 'object' }, maxItems: 500, description: 'Docs API request objects: https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/batchUpdate' },
+                requiredRevisionId: { type: 'string', description: 'Fail the whole update if the document changed since this revision' },
+            },
+            required: ['documentId', 'requests'],
+        },
+    },
+    {
+        name: 'read_doc_text',
+        description: 'Read a Google Doc as plain text: all tabs (titled), paragraphs, tables as markdown rows, optional headers/footers/footnotes. For structure with exact indices use get_doc.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                documentId: { type: 'string', description: 'Google Doc document ID' },
+                tabId: { type: 'string', description: 'Read a single tab (optional; default all tabs)' },
+                includeHeaders: { type: 'boolean', description: 'Include header and footer text (default false)' },
+                includeFootnotes: { type: 'boolean', description: 'Include footnote text (default false)' },
             },
             required: ['documentId'],
         },
@@ -480,12 +559,13 @@ const TOOL_DEFINITIONS = [
     },
     {
         name: 'append_doc_text',
-        description: 'Append text to the end of a Google Doc',
+        description: 'Append text to the end of a Google Doc (body of the given tab)',
         inputSchema: {
             type: 'object',
             properties: {
                 documentId: { type: 'string', description: 'Google Doc document ID' },
                 text: { type: 'string', description: 'Text to append' },
+                tabId: { type: 'string', description: 'Tab to append to (optional; defaults to the first tab)' },
             },
             required: ['documentId', 'text'],
         },
