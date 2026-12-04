@@ -371,7 +371,7 @@ it.live("session.processor effect tests preserve text start time", () =>
   ),
 )
 
-it.live("session.processor effect tests stop after token overflow requests compaction", () =>
+it.live("session.processor effect tests finish a step over the context limit without compaction", () =>
   provideTmpdirServer(
     ({ dir, llm }) =>
       Effect.gen(function* () {
@@ -410,7 +410,9 @@ it.live("session.processor effect tests stop after token overflow requests compa
 
         const parts = yield* MessageV2.parts(msg.id)
 
-        expect(value).toBe("compact")
+        // Compaction is decided at the request boundary by the prompt loop, so
+        // a step that ends the turn must be allowed to finish.
+        expect(value).toBe("continue")
         expect(parts.some((part) => part.type === "text" && part.text === "after")).toBe(true)
         expect(parts.some((part) => part.type === "step-finish")).toBe(true)
       }),
