@@ -140,12 +140,6 @@ function uploadPreview(bytes: Buffer) {
   return head.subarray(0, newline > 0 ? newline : head.length).toString("utf8")
 }
 
-function isOrphanedInterruptedTool(part: SessionV1.ToolPart) {
-  // cleanup() marks abandoned tool_use blocks this way after retries/aborts.
-  // They are not pending work and must not trigger an assistant-prefill request.
-  return part.state.status === "error" && part.state.metadata?.interrupted === true
-}
-
 export interface Interface {
   readonly cancel: (sessionID: SessionID) => Effect.Effect<void>
   readonly prompt: (input: PromptInput) => Effect.Effect<SessionV1.WithParts, Image.Error>
@@ -1258,7 +1252,7 @@ const layer = Layer.effect(
           // the model, but ignore cleanup-marked interrupted orphans.
           const hasToolCalls =
             lastAssistantMsg?.parts.some(
-              (part) => part.type === "tool" && !part.metadata?.providerExecuted && !isOrphanedInterruptedTool(part),
+              (part) => part.type === "tool" && !part.metadata?.providerExecuted && !MessageV2.isOrphanedInterruptedTool(part),
             ) ?? false
 
           // A deploy resume re-drives a turn whose last step the boot crash
@@ -1269,7 +1263,7 @@ const layer = Layer.effect(
           const interrupted =
             resume &&
             step === 0 &&
-            (lastAssistantMsg?.parts.some((part) => part.type === "tool" && isOrphanedInterruptedTool(part)) ?? false)
+            (lastAssistantMsg?.parts.some((part) => part.type === "tool" && MessageV2.isOrphanedInterruptedTool(part)) ?? false)
           if (interrupted)
             yield* Effect.logInfo("resume: continuing past interrupted tool", { "session.id": sessionID })
 
@@ -1290,7 +1284,7 @@ const layer = Layer.effect(
             lastAssistant.parentID === lastUser.id
           ) {
             const orphan = lastAssistantMsg?.parts.find(
-              (part): part is SessionV1.ToolPart => part.type === "tool" && isOrphanedInterruptedTool(part),
+              (part): part is SessionV1.ToolPart => part.type === "tool" && MessageV2.isOrphanedInterruptedTool(part),
             )
             if (orphan) {
               yield* Effect.logWarning("loop exit with orphaned interrupted tool", {
@@ -1310,7 +1304,7 @@ const layer = Layer.effect(
             lastAssistant.parentID === lastUser.id
           ) {
             const orphan = lastAssistantMsg?.parts.find(
-              (part): part is SessionV1.ToolPart => part.type === "tool" && isOrphanedInterruptedTool(part),
+              (part): part is SessionV1.ToolPart => part.type === "tool" && MessageV2.isOrphanedInterruptedTool(part),
             )
             if (orphan && !interrupted) {
               yield* Effect.logWarning("loop exit with orphaned interrupted tool", {
@@ -1536,7 +1530,7 @@ const layer = Layer.effect(
                   Effect.provideService(Database.Service, database),
                 )
                 const hasToolCalls = parts.some(
-                  (part) => part.type === "tool" && !part.metadata?.providerExecuted && !isOrphanedInterruptedTool(part),
+                  (part) => part.type === "tool" && !part.metadata?.providerExecuted && !MessageV2.isOrphanedInterruptedTool(part),
                 )
                 if (!hasToolCalls) {
                   handle.message.error = new SessionV1.OutputLengthError({}).toObject()

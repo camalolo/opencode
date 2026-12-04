@@ -384,7 +384,16 @@ const layer = Layer.effect(
             parts: SessionV1.Part[]
           }
         | undefined
-      if (input.overflow) {
+      const newest = input.messages.at(-1)?.info.id === input.parentID ? input.messages.at(-2) : undefined
+      // A request-boundary compaction runs after the next user prompt was
+      // admitted but before it was answered; an overflow compaction runs before
+      // any assistant output exists. In both cases the newest user turn is
+      // replayed verbatim after the summary so the next provider turn answers
+      // it. An assistant message means the turn is already in progress: the
+      // retained tail carries that state forward instead.
+      const pendingPrompt =
+        input.auto && newest?.info.role === "user" && !newest.parts.some((part) => part.type === "compaction")
+      if (pendingPrompt || input.overflow) {
         const idx = input.messages.findIndex((m) => m.info.id === input.parentID)
         for (let i = idx - 1; i >= 0; i--) {
           const msg = input.messages[i]
@@ -663,6 +672,18 @@ const layer = Layer.effect(
         })
       }
 
+      // Auto-compaction only resumes a turn that still has work in flight. A
+      // completed answer must stay completed, and a pending user prompt is
+      // replayed above instead of being replaced by a synthetic continuation.
+      const inProgress =
+        newest?.info.role === "assistant" &&
+        (!newest.info.finish ||
+          ["tool-calls", "unknown", "repetition"].includes(newest.info.finish) ||
+          newest.parts.some(
+            (part) =>
+              part.type === "tool" && !part.metadata?.providerExecuted && !MessageV2.isOrphanedInterruptedTool(part),
+          ))
+
       if (result === "continue" && input.auto) {
         if (replay) {
           const original = replay.info
@@ -679,8 +700,10 @@ const layer = Layer.effect(
           })
           for (const part of replay.parts) {
             if (part.type === "compaction") continue
+            // Media is only stripped for overflow recovery; a pending prompt is
+            // replayed intact so the next turn still sees its attachments.
             const replayPart =
-              part.type === "file" && MessageV2.isMedia(part.mime)
+              input.overflow && part.type === "file" && MessageV2.isMedia(part.mime)
                 ? { type: "text" as const, text: `[Attached ${part.mime}: ${part.filename ?? "file"}]` }
                 : part
             yield* session.updatePart({
@@ -692,7 +715,7 @@ const layer = Layer.effect(
           }
         }
 
-        if (!replay) {
+        if (!replay && (input.overflow || inProgress)) {
           const info = yield* provider.getProvider(userMessage.model.providerID)
           if (
             (yield* plugin.trigger(

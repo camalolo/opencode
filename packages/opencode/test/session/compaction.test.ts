@@ -965,11 +965,13 @@ describe("session.compaction.process", () => {
   )
 
   it.instance(
-    "adds synthetic continue prompt when auto is enabled",
+    "does not add a synthetic continue prompt after a completed turn",
     Effect.gen(function* () {
+      const test = yield* TestInstance
       const ssn = yield* SessionNs.Service
       const session = yield* ssn.create({})
-      yield* createUserMessage(session.id, "hello")
+      const user = yield* createUserMessage(session.id, "hello")
+      yield* createAssistantMessage(session.id, user.id, test.directory)
       const marker = yield* createCompactionMarker(session.id)
       const msgs = yield* ssn.messages({ sessionID: session.id })
 
@@ -981,7 +983,48 @@ describe("session.compaction.process", () => {
       })
 
       const all = yield* ssn.messages({ sessionID: session.id })
-      const last = all.at(-1)
+
+      expect(result).toBe("continue")
+      expect(
+        all.some(
+          (msg) =>
+            msg.info.role === "user" &&
+            msg.parts.some(
+              (part) => part.type === "text" && part.synthetic && part.metadata?.compaction_continue === true,
+            ),
+        ),
+      ).toBe(false)
+    }),
+  )
+
+  it.instance(
+    "adds synthetic continue prompt when the turn is still in progress",
+    Effect.gen(function* () {
+      const test = yield* TestInstance
+      const ssn = yield* SessionNs.Service
+      const session = yield* ssn.create({})
+      const user = yield* createUserMessage(session.id, "hello")
+      const assistant = yield* createAssistantMessage(session.id, user.id, test.directory)
+      yield* ssn.updatePart({
+        id: PartID.ascending(),
+        messageID: assistant.id,
+        sessionID: session.id,
+        type: "tool",
+        callID: "call-1",
+        tool: "bash",
+        state: { status: "pending", input: {}, raw: "" },
+      })
+      const marker = yield* createCompactionMarker(session.id)
+      const msgs = yield* ssn.messages({ sessionID: session.id })
+
+      const result = yield* SessionCompaction.use.process({
+        parentID: marker.id,
+        messages: msgs,
+        sessionID: session.id,
+        auto: true,
+      })
+
+      const last = (yield* ssn.messages({ sessionID: session.id })).at(-1)
 
       expect(result).toBe("continue")
       expect(last?.info.role).toBe("user")
@@ -994,6 +1037,48 @@ describe("session.compaction.process", () => {
         expect(last.parts[0].text).toContain("Continue the task now")
         expect(last.parts[0].text).toContain("do not repeat or rewrite the summary")
       }
+    }),
+  )
+
+  it.instance(
+    "replays a pending user prompt at the request boundary",
+    Effect.gen(function* () {
+      const ssn = yield* SessionNs.Service
+      const session = yield* ssn.create({})
+      yield* createUserMessage(session.id, "earlier context")
+      const pending = yield* createUserMessage(session.id, "answer this next")
+      yield* ssn.updatePart({
+        id: PartID.ascending(),
+        messageID: pending.id,
+        sessionID: session.id,
+        type: "file",
+        mime: "image/png",
+        filename: "small.png",
+        url: "https://example.com/small.png",
+      })
+      const marker = yield* createCompactionMarker(session.id)
+      const msgs = yield* ssn.messages({ sessionID: session.id })
+
+      const result = yield* SessionCompaction.use.process({
+        parentID: marker.id,
+        messages: msgs,
+        sessionID: session.id,
+        auto: true,
+      })
+
+      const last = (yield* ssn.messages({ sessionID: session.id })).at(-1)
+
+      expect(result).toBe("continue")
+      expect(last?.info.role).toBe("user")
+      expect(last?.info.id).not.toBe(pending.id)
+      expect(last?.parts.some((part) => part.type === "text" && part.text === "answer this next")).toBe(true)
+      // A pending prompt is replayed intact; only overflow recovery strips media.
+      expect(last?.parts.some((part) => part.type === "file" && part.filename === "small.png")).toBe(true)
+      expect(
+        last?.parts.some(
+          (part) => part.type === "text" && part.synthetic && part.metadata?.compaction_continue === true,
+        ),
+      ).toBe(false)
     }),
   )
 
