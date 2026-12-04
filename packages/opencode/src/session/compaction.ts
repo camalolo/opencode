@@ -713,6 +713,13 @@ const layer = Layer.effect(
               sessionID: input.sessionID,
             })
           }
+          // The replay copy supersedes an unanswered prompt: delete the original
+          // so it moves after the summary instead of appearing twice. A prompt
+          // kept for overflow recovery can already own assistant messages, so
+          // only the request-boundary case removes it.
+          if (pendingPrompt) {
+            yield* session.removeMessage({ sessionID: input.sessionID, messageID: original.id })
+          }
         }
 
         if (!replay && (input.overflow || inProgress)) {

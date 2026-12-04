@@ -206,11 +206,12 @@ function fake(
     updateToolCall: Effect.fn("TestSessionProcessor.updateToolCall")(() => Effect.succeed(undefined)),
     completeToolCall: Effect.fn("TestSessionProcessor.completeToolCall")(() => Effect.void),
     process: Effect.fn("TestSessionProcessor.process")(function* () {
-      // A real processor streams the summary into the message; the fake has to
-      // persist one too or the summary looks unusable.
+      // A real processor streams the summary into the message and records the
+      // finish reason; the fake has to persist both or the summary looks
+      // unfinished to filterCompacted.
       if (result === "continue") {
         const ssn = Option.getOrUndefined(yield* Effect.serviceOption(SessionNs.Service))
-        if (ssn)
+        if (ssn) {
           yield* ssn.updatePart({
             id: PartID.ascending(),
             messageID: msg.id,
@@ -218,6 +219,8 @@ function fake(
             type: "text",
             text: "## Objective\n- summary",
           })
+          yield* ssn.updateMessage({ ...msg, finish: "end_turn" })
+        }
       }
       return result
     }),
@@ -1066,7 +1069,8 @@ describe("session.compaction.process", () => {
         auto: true,
       })
 
-      const last = (yield* ssn.messages({ sessionID: session.id })).at(-1)
+      const all = yield* ssn.messages({ sessionID: session.id })
+      const last = all.at(-1)
 
       expect(result).toBe("continue")
       expect(last?.info.role).toBe("user")
@@ -1079,6 +1083,11 @@ describe("session.compaction.process", () => {
           (part) => part.type === "text" && part.synthetic && part.metadata?.compaction_continue === true,
         ),
       ).toBe(false)
+      // The prompt moved after the summary instead of existing twice.
+      expect(all.map((msg) => msg.info.id)).not.toContain(pending.id)
+      const filtered = MessageV2.filterCompacted(yield* MessageV2.stream(session.id))
+      expect(filtered.map((msg) => msg.info.id)).toEqual([marker.id, expect.any(String), last!.info.id])
+      expect(filtered[1]?.info.role).toBe("assistant")
     }),
   )
 
