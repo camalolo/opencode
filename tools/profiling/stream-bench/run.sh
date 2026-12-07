@@ -3,7 +3,7 @@
 # own port, no channel db, against the mock streaming LLM (mock-llm.ts).
 # Prints one JSON line per prompt: cpu_ms (server /proc stat), wall_ms,
 # SSE message.part.delta frame count, persisted text length/equality.
-# Usage: ./run.sh <label>   env: MOCK_CHUNKS, MOCK_DELAY_MS, SRV_PORT, MOCK_PORT, BENCH_DIR
+# Usage: ./run.sh <label>   env: MOCK_CHUNKS, MOCK_DELAY_MS, SRV_PORT, MOCK_PORT, BENCH_DIR, BENCH_OTLP
 set -euo pipefail
 label="${1:-run}"
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -52,7 +52,11 @@ JSON
 cd "$repo_root"
 MOCK_CHUNKS="${MOCK_CHUNKS:-600}" MOCK_DELAY_MS="${MOCK_DELAY_MS:-1}" bun "$script_dir/mock-llm.ts" "$mock_port" >"$dir/mock.log" 2>&1 &
 mockpid=$!
-env -u OPENCODE_CPU_PROFILE_DIR -u OTEL_EXPORTER_OTLP_ENDPOINT \
+# BENCH_OTLP=<url> turns tracing on against that collector (to measure span
+# cost); unset keeps the instance tracing-free.
+otel_args=(-u OTEL_EXPORTER_OTLP_ENDPOINT)
+[ -n "${BENCH_OTLP:-}" ] && otel_args=(OTEL_EXPORTER_OTLP_ENDPOINT="$BENCH_OTLP")
+env -u OPENCODE_CPU_PROFILE_DIR "${otel_args[@]}" \
   XDG_DATA_HOME="$dir/data" XDG_CONFIG_HOME="$dir/config" XDG_STATE_HOME="$dir/state" XDG_CACHE_HOME="$dir/cache" \
   OPENCODE_DISABLE_CHANNEL_DB=1 \
   bun run --conditions=browser packages/opencode/src/index.ts serve --port "$srv_port" --hostname 127.0.0.1 \

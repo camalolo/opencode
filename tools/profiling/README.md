@@ -44,7 +44,10 @@ All accept a `BASE` env override (`export BASE=http://127.0.0.1:4096`).
   Run standalone (`node otlp-collector.mjs`) or as a systemd user unit
   (see `opencode-otlp.service` beside this README; point opencode at it with
   `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`).
-  Sampling knob on the server: `OPENCODE_TRACE_RATIO` (default 1 = all spans).
+  Sampling knobs on the server: `OPENCODE_TRACE_RATIO` (default 1 = all spans;
+  OTel parent-based ratio) and `OPENCODE_TRACE_SQL` (`1` records per-statement
+  `sql.execute` spans - off by default because they are ~40-50% of all spans
+  and their CPU cost is already visible in the CPU profiler).
 - **trace-report.mjs** — inclusive/exclusive time by span name from a traces.jsonl.
   `node trace-report.mjs [file-or-dir] [topN=40]` · a directory reads all
   `traces*.jsonl` and `traces*.jsonl.gz` in it, so multi-day archives just work.
