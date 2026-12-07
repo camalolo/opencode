@@ -203,4 +203,9 @@ export const dict: Record<string, string> = {
   "ui.question.custom.placeholder": "Írja be a választ...",
   "ui.question.secret.placeholder": "Írja be a jelszót...",
   "ui.question.secret.hint": "Válaszoljon biztonságosan — a szerveren tárolódik, és soha nem jelenik meg az asszisztensnek",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

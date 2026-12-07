@@ -232,4 +232,9 @@ export const dict: Record<string, string> = {
   "ui.question.custom.placeholder": "Введіть свою відповідь...",
   "ui.question.secret.placeholder": "Введіть пароль...",
   "ui.question.secret.hint": "Безпечна відповідь — вона зберігається на сервері і ніколи не показується асистенту",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

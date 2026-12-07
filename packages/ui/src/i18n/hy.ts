@@ -201,4 +201,9 @@ export const dict: Record<string, string> = {
   "ui.question.custom.placeholder": "Մուտքագրեք ձեր պատասխանը...",
   "ui.question.secret.placeholder": "Մուտքագրեք գաղտնաբառը...",
   "ui.question.secret.hint": "Պատասխանեք ապահով — այն պահվում է սերվերում և երբեք ցույց չի տրվում օգնականին",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

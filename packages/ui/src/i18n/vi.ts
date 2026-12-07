@@ -201,4 +201,9 @@ export const dict: Record<string, string> = {
   "ui.question.custom.placeholder": "Nhập câu trả lời của bạn...",
   "ui.question.secret.placeholder": "Nhập mật khẩu...",
   "ui.question.secret.hint": "Trả lời an toàn — nội dung được lưu trên máy chủ và không bao giờ hiển thị cho trợ lý",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

@@ -202,4 +202,9 @@ export const dict = {
   "ui.question.custom.placeholder": "វាយបញ្ចូលចម្លើយរបស់អ្នក...",
   "ui.question.secret.placeholder": "សរសេរពាក្យសម្ងាត់...",
   "ui.question.secret.hint": "ឆ្លើយតបដោយសុវត្ថិភាព — វាត្រូវបានរក្សាទុកនៅលើម៉ាស៊ីនមេ និងមិនដែលបង្ហាញទៅជំនួយការទេ",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

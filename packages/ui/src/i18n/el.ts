@@ -201,4 +201,9 @@ export const dict: Record<string, string> = {
   "ui.question.custom.placeholder": "Πληκτρολογήστε την απάντησή σας...",
   "ui.question.secret.placeholder": "Πληκτρολογήστε τον κωδικό πρόσβασης...",
   "ui.question.secret.hint": "Απαντήστε με ασφάλεια — αποθηκεύεται στον διακομιστή και δεν εμφανίζεται ποτέ στον βοηθό",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

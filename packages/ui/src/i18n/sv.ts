@@ -201,4 +201,9 @@ export const dict: Record<string, string> = {
   "ui.question.custom.placeholder": "Skriv ditt svar...",
   "ui.question.secret.placeholder": "Skriv lösenordet...",
   "ui.question.secret.hint": "Svara säkert — det sparas på servern och visas aldrig för assistenten",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

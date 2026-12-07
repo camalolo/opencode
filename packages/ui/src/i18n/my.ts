@@ -202,4 +202,9 @@ export const dict = {
   "ui.question.custom.placeholder": "သင့်အဖြေကို ရိုက်ထည့်ပါ...",
   "ui.question.secret.placeholder": "စကားဝှက်ကို ရိုက်ထည့်ပါ...",
   "ui.question.secret.hint": "စိတ်ချရသည့် တုံ့ပြန်မှု — ဆာဗာတွင် သိမ်းဆည်းပြီး အကူအညီပေးသူကို ဘယ်တော့မှ မပြပါ",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

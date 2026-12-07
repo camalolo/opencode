@@ -201,4 +201,9 @@ export const dict = {
   "ui.question.custom.placeholder": "Ҷавоби худро нависед...",
   "ui.question.secret.placeholder": "Рамзро нависед...",
   "ui.question.secret.hint": "Ҷавоби бехатар — дар сервер нигоҳ дошта мешавад ва ба ёрирасон ҳеҷ гоҳ нишон дода намешавад",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

@@ -201,4 +201,9 @@ export const dict: Record<string, string> = {
   "ui.question.custom.placeholder": "ඔබේ පිළිතුර ටයිප් කරන්න...",
   "ui.question.secret.placeholder": "මුරපදය ටයිප් කරන්න...",
   "ui.question.secret.hint": "ආරක්ෂිතව පිළිතුරු දෙන්න — එය සේවාදායකයේ ගබඩා වන අතර සහායකට කිසිදා නොපෙනේ",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

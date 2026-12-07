@@ -202,4 +202,9 @@ export const dict: Record<string, string> = {
   "ui.question.custom.placeholder": "ޖަވާބު ޓައިޕް ކުރާށެވެ...",
   "ui.question.secret.placeholder": "ޕާސްވޯޑް ލިޔުއްވާ...",
   "ui.question.secret.hint": "ރައްކާތެރިކޮށް ޖަވާބު ދޭށެވެ — އެއީ ސަރވަރުގައި ރައްކާކުރެވި އެސިސްޓަންޓުއަށް ފެންނާނެ ކަމެއް ނޫނެވެ",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

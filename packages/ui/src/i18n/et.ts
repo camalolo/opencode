@@ -201,4 +201,9 @@ export const dict: Record<string, string> = {
   "ui.question.custom.placeholder": "Sisesta oma vastus...",
   "ui.question.secret.placeholder": "Sisestage parool...",
   "ui.question.secret.hint": "Vastake turvaliselt — see salvestatakse serverisse ega näidata kunagi abistajale",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

@@ -206,4 +206,9 @@ export const dict = {
   "ui.question.custom.placeholder": "Унесите свој одговор...",
   "ui.question.secret.placeholder": "Унесите лозинку...",
   "ui.question.secret.hint": "Одговорите безбедно — чува се на серверу и никада се не приказује асистенту",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

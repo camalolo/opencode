@@ -209,4 +209,9 @@ export const dict: Record<string, string> = {
   "ui.question.custom.placeholder": "Napište svou odpověď...",
   "ui.question.secret.placeholder": "Zadejte heslo...",
   "ui.question.secret.hint": "Odpovězte bezpečně — uloží se na server a asistentovi se nikdy nezobrazí",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

@@ -223,4 +223,9 @@ export const dict: Record<string, string> = {
   "ui.question.custom.placeholder": "Ketik jawaban Anda...",
   "ui.question.secret.placeholder": "Ketik kata sandi...",
   "ui.question.secret.hint": "Jawab dengan aman — disimpan di server dan tidak pernah ditampilkan ke asisten",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

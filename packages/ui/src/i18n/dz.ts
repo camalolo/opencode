@@ -203,4 +203,9 @@ export const dict: Record<string, string> = {
   "ui.question.custom.placeholder": "ཁྱོད་རའི་ལན་ཡིག་དཔར་རྐྱབས།",
   "ui.question.secret.placeholder": "ཆོག་ཡིག་བྲིས།...",
   "ui.question.secret.hint": "བདེ་སྲུང་དང་བཅས་པའི་ལན། — འདི་སར་བར་ལུ་སྲུང་འཛིན་འབདཝ་ཨིན་པས། ལས་ཚབ་ལུ་གཏན་གཏན་སྟོན་མི་འགྱོ།",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

@@ -205,4 +205,9 @@ export const dict: Record<string, string> = {
   "ui.question.custom.placeholder": "Scrie răspunsul...",
   "ui.question.secret.placeholder": "Introduceți parola...",
   "ui.question.secret.hint": "Răspundeți în siguranță — este stocat pe server și nu este afișat niciodată asistentului",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

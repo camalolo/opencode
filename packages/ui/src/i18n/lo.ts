@@ -201,4 +201,9 @@ export const dict = {
   "ui.question.custom.placeholder": "ພິມຄຳຕອບຂອງເຈົ້າ...",
   "ui.question.secret.placeholder": "ພິມລະຫັດຜ່ານ...",
   "ui.question.secret.hint": "ຕອບຢ່າງປອດໄພ — ຖືກເກັບໄວ້ໃນເຊີບເວີ ແລະ ບໍ່ສະແດງໃຫ້ຜູ້ຊ່ວຍເຫຼືອເຫັນ",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

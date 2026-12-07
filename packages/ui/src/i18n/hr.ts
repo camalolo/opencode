@@ -206,4 +206,9 @@ export const dict: Record<string, string> = {
   "ui.question.custom.placeholder": "Upišite svoj odgovor...",
   "ui.question.secret.placeholder": "Unesite lozinku...",
   "ui.question.secret.hint": "Odgovorite sigurno — sprema se na poslužitelj i nikada se ne prikazuje asistentu",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

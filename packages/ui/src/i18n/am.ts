@@ -200,4 +200,9 @@ export const dict: Record<string, string> = {
   "ui.question.custom.placeholder": "መልስዎን ይተይቡ...",
   "ui.question.secret.placeholder": "የይለፍ ቃል ይተይቡ...",
   "ui.question.secret.hint": "በደህና ሁኔታ ይመልሱ — በአገልጋይ ላይ ይቀመጣል እና ለአማካሪ በጭራሽ አይታይም",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

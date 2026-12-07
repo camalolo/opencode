@@ -202,4 +202,9 @@ export const dict: Record<string, string> = {
   "ui.question.custom.placeholder": "اپنا جواب ٹائپ کریں...",
   "ui.question.secret.placeholder": "پاس ورڈ لکھیں...",
   "ui.question.secret.hint": "محتاط جواب — یہ سرور پر محفوظ ہوتا ہے اور کبھی اسسٹنٹ کو نہیں دکھایا جاتا",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }

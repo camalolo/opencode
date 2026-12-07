@@ -201,4 +201,9 @@ export const dict = {
   "ui.question.custom.placeholder": "Хариугаа бичнэ үү...",
   "ui.question.secret.placeholder": "Нууц үгээ бичнэ үү...",
   "ui.question.secret.hint": "Аюулгүй хариулна уу — энэ нь серверт хадгалагдаж, туслахад хэзээ ч харагдахгүй",
+
+  "ui.sessionTurn.status.thinkingWithReasoning": "Thinking: {{text}}",
+  "ui.sessionTurn.status.expandReasoning": "Expand reasoning",
+  "ui.sessionTurn.status.collapseReasoning": "Collapse reasoning",
+  "ui.basicTool.details": "Details",
 }
