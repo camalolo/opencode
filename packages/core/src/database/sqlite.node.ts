@@ -176,3 +176,33 @@ export const layer = (config: Config) => {
     Layer.provide(Reactivity.layer),
   )
 }
+
+export const inspectAutoVacuum = async (filename: string) => {
+  const native = new DatabaseSync(filename, { open: true })
+  try {
+    const mode = native.prepare("PRAGMA auto_vacuum").get() as { auto_vacuum: number } | undefined
+    const counts = native
+      .prepare(
+        "SELECT (SELECT page_count FROM pragma_page_count) AS pages, (SELECT page_size FROM pragma_page_size) AS page_size",
+      )
+      .get() as { pages: number; page_size: number } | undefined
+    const pages = counts?.pages ?? 0
+    return { autoVacuum: mode?.auto_vacuum ?? 0, size: pages * (counts?.page_size ?? 0) }
+  } finally {
+    native.close()
+  }
+}
+
+export const convertToIncrementalAutoVacuum = async (filename: string) => {
+  const native = new DatabaseSync(filename, { open: true })
+  try {
+    // auto_vacuum cannot be changed while the file is in WAL mode, and the
+    // flag only persists once the VACUUM that rewrites the file succeeds.
+    native.exec("PRAGMA journal_mode = DELETE")
+    native.exec("PRAGMA auto_vacuum = INCREMENTAL")
+    native.exec("VACUUM")
+    native.exec("PRAGMA journal_mode = WAL")
+  } finally {
+    native.close()
+  }
+}

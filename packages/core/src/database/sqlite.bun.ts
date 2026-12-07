@@ -398,3 +398,64 @@ export const layer = (config: Config) => {
     Layer.provide(Reactivity.layer),
   )
 }
+
+// Maintenance connections run outside the shared pool: they need exclusive
+// access (switching out of WAL cannot coexist with the reader connection) and
+// VACUUM must not block the event loop, so they borrow a throwaway worker.
+const withMaintenance = async <A>(filename: string, fn: (run: (sql: string) => Promise<unknown>) => Promise<A>) => {
+  const worker = new Worker(
+    typeof OPENCODE_SQLITE_WORKER_PATH !== "undefined"
+      ? OPENCODE_SQLITE_WORKER_PATH
+      : new URL("./sqlite.worker.ts", import.meta.url),
+  )
+  const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
+  let seq = 0
+  const fail = (reason: string) => {
+    for (const entry of pending.values()) entry.reject(new Error(reason))
+    pending.clear()
+  }
+  worker.onmessage = (event: MessageEvent) => {
+    const message = event.data as SqliteWorkerResponse
+    const entry = pending.get(message.id)
+    if (!entry) return
+    pending.delete(message.id)
+    if (message.ok) entry.resolve(message.result)
+    else entry.reject(new Error(message.reason))
+  }
+  worker.onerror = (event: ErrorEvent) => fail(event.message || "sqlite worker error")
+  ;(worker as unknown as { onexit?: (event: unknown) => void }).onexit = () => fail("sqlite worker exited")
+  const send = (message: RequestInput) =>
+    new Promise<unknown>((resolve, reject) => {
+      const id = ++seq
+      pending.set(id, { resolve, reject })
+      worker.postMessage({ ...message, id } as SqliteWorkerRequest)
+    })
+  const run = (sql: string) => send({ op: "run", sql, params: [], safeIntegers: false })
+  try {
+    await send({ op: "open", filename, disableWAL: true })
+    return await fn(run)
+  } finally {
+    await send({ op: "close" }).catch(() => undefined)
+    worker.terminate()
+  }
+}
+
+export const inspectAutoVacuum = (filename: string) =>
+  withMaintenance(filename, async (run) => {
+    const mode = (await run("PRAGMA auto_vacuum")) as { auto_vacuum: number }[]
+    const counts = (await run(
+      "SELECT (SELECT page_count FROM pragma_page_count) AS pages, (SELECT page_size FROM pragma_page_size) AS page_size",
+    )) as { pages: number; page_size: number }[]
+    const pages = counts[0]?.pages ?? 0
+    return { autoVacuum: mode[0]?.auto_vacuum ?? 0, size: pages * (counts[0]?.page_size ?? 0) }
+  })
+
+export const convertToIncrementalAutoVacuum = (filename: string) =>
+  withMaintenance(filename, async (run) => {
+    // auto_vacuum cannot be changed while the file is in WAL mode, and the
+    // flag only persists once the VACUUM that rewrites the file succeeds.
+    await run("PRAGMA journal_mode = DELETE")
+    await run("PRAGMA auto_vacuum = INCREMENTAL")
+    await run("VACUUM")
+    await run("PRAGMA journal_mode = WAL")
+  })

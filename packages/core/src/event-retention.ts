@@ -67,6 +67,22 @@ export const sweep = Effect.fn("EventRetention.sweep")(function* (db: Database.I
     if (deleted % (BATCH * 10) === 0) yield* Effect.logInfo("event retention pruning", { deleted })
   }
   if (deleted > 0) yield* Effect.logInfo("event retention pruned journal rows", { deleted })
+
+  // Hand a bounded slice of the freed pages back to the filesystem. The
+  // database runs with incremental auto-vacuum, which moves pages from the
+  // end of the file into holes and truncates it; without this call the file
+  // keeps its peak size even after pruning (on a database that has not been
+  // converted yet the pragma is a no-op).
+  const before = yield* db
+    .get<{ pages: number }>(sql`SELECT freelist_count AS pages FROM pragma_freelist_count`)
+    .pipe(Effect.orDie)
+  yield* db.run("PRAGMA incremental_vacuum(5000)").pipe(Effect.orDie)
+  const after = yield* db
+    .get<{ pages: number }>(sql`SELECT freelist_count AS pages FROM pragma_freelist_count`)
+    .pipe(Effect.orDie)
+  if ((after?.pages ?? 0) < (before?.pages ?? 0))
+    yield* Effect.logInfo("event retention released free pages", { pages: (before?.pages ?? 0) - (after?.pages ?? 0) })
+
   return deleted
 })
 
