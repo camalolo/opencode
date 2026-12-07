@@ -1,10 +1,14 @@
-import { deflateSync, gzipSync } from "node:zlib"
+import { deflate, gzip } from "node:zlib"
+import { promisify } from "node:util"
 import { Effect } from "effect"
 import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/unstable/http"
 
 // PERF: responses repeat with identical payloads (e.g. cached /provider list),
 // so compressed output is memoized by body identity — each unique payload is
-// compressed exactly once instead of on every request.
+// compressed exactly once instead of on every request. Compression is async
+// because payloads are large (the provider catalog is 8MB of JSON) and
+// compressing that synchronously blocks the event loop for ~200ms, stalling
+// every other session in the process.
 
 // Keep the server's compressible content-type set stable across HTTP backend changes.
 const COMPRESSIBLE_CONTENT_TYPE_REGEX =
@@ -12,8 +16,24 @@ const COMPRESSIBLE_CONTENT_TYPE_REGEX =
 
 const NO_TRANSFORM_REGEX = /(?:^|,)\s*?no-transform\s*?(?:,|$)/i
 
-// PERF: see compression note above.
-const compressedCache = new WeakMap<object, Partial<Record<Encoding, Uint8Array>>>()
+const compressors = { gzip: promisify(gzip), deflate: promisify(deflate) }
+
+// PERF: see compression note above. Promises are cached so concurrent requests
+// for the same payload share one compression instead of starting another.
+const compressedCache = new WeakMap<object, Partial<Record<Encoding, Promise<Uint8Array>>>>()
+
+function compress(body: Uint8Array, encoding: Encoding) {
+  const entry = compressedCache.get(body) ?? {}
+  compressedCache.set(body, entry)
+  const cached = entry[encoding]
+  if (cached) return cached
+  const pending = compressors[encoding](body).catch((error) => {
+    delete entry[encoding]
+    throw error
+  })
+  entry[encoding] = pending
+  return pending
+}
 
 const STREAMING_PATHS = new Set(["/event", "/global/event"])
 const STREAMING_POST_REGEX = /^\/session\/[^/]+\/(?:message|prompt_async)$/
@@ -61,14 +81,7 @@ export const compressionLayer = HttpRouter.middleware<{ handles: unknown }>()((e
     const encoding = pickEncoding(request.headers["accept-encoding"])
     if (!encoding) return response
 
-    const entry = compressedCache.get(body.body)
-    const memoized = entry?.[encoding]
-    const compressed = memoized ?? (encoding === "gzip" ? gzipSync(body.body) : deflateSync(body.body))
-    if (memoized === undefined) {
-      const e = compressedCache.get(body.body) ?? {}
-      e[encoding] = compressed
-      compressedCache.set(body.body, e)
-    }
+    const compressed = yield* Effect.promise(() => compress(body.body, encoding))
     return HttpServerResponse.setHeader(
       HttpServerResponse.setBody(response, HttpBody.uint8Array(compressed, contentType)),
       "content-encoding",
