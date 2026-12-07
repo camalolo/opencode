@@ -69,17 +69,34 @@ export async function tracingLayer() {
   // Empty/garbage values fall back to full sampling; valid values are clamped to [0, 1].
   const parsed = Number(process.env.OPENCODE_TRACE_RATIO?.trim() || 1)
   const ratio = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 0), 1) : 1
-  const sampler =
-    ratio < 1
-      ? new SdkBase.ParentBasedSampler({ root: new SdkBase.TraceIdRatioBasedSampler(ratio) })
-      : undefined
+  const base = ratio < 1 ? new SdkBase.ParentBasedSampler({ root: new SdkBase.TraceIdRatioBasedSampler(ratio) }) : undefined
+
+  // Every statement the Effect SQL client runs gets its own span (db.query.text
+  // included), which made sql.execute ~40% of all spans and most of the OTLP
+  // export cost for statements whose CPU cost is already visible in the
+  // profiler. Keep them off by default; OPENCODE_TRACE_SQL=1 records them.
+  const dropSQL = process.env.OPENCODE_TRACE_SQL !== "1"
+  const sampler: {
+    shouldSample: InstanceType<typeof SdkBase.ParentBasedSampler>["shouldSample"]
+    toString(): string
+  } = {
+    shouldSample(context, traceId, spanName, spanKind, attributes, links) {
+      if (dropSQL && spanName === "sql.execute") return { decision: SdkBase.SamplingDecision.NOT_RECORD }
+      return base
+        ? base.shouldSample(context, traceId, spanName, spanKind, attributes, links)
+        : { decision: SdkBase.SamplingDecision.RECORD_AND_SAMPLED }
+    },
+    toString() {
+      return `SQLFilteringSampler{drop=${dropSQL},ratio=${ratio},parent=${base ? "sampled" : "root"}}`
+    },
+  }
 
   return NodeSdk.layer(() => ({
     resource: resource(),
     // NodeSdk.layer only forwards `tracerConfig` into the tracer provider; a
     // top-level `sampler` is silently ignored (and a conditional spread hides
     // it from excess-property checking), which made the ratio a no-op.
-    ...(sampler ? { tracerConfig: { sampler } } : {}),
+    tracerConfig: { sampler },
     spanProcessor: new SdkBase.BatchSpanProcessor(
       new OTLP.OTLPTraceExporter({
         url: `${endpoint}/v1/traces`,
