@@ -1361,4 +1361,24 @@ export const dict = {
   "help.tabs.persistence": "Dine faner er stadig åbne, når du åbner appen igen.",
   "help.tabs.worktrees":
     "Det nye design understøtter endnu ikke Git Worktrees, men understøttelsen kommer snart. Hvis du foretrækker at fortsætte med det tidligere layout, kan du skifte mellem layoutene under Indstillinger. Bemærk, at det nye layout bliver permanent om nogle få uger.",
+
+  "settings.sessions.title": "Sessions",
+  "settings.sessions.description": "Delete whole conversations that have had no activity for longer than the selected age. Their messages and history are permanently removed.",
+  "settings.sessions.age": "Older than",
+  "settings.sessions.action": "Delete old conversations",
+  "settings.sessions.none": "Nothing to delete",
+  "settings.sessions.progress": "Deleting {{deleted}} of {{total}}",
+  "settings.sessions.failed": "Deletion failed",
+  "settings.sessions.confirm.title": "Delete old conversations?",
+  "settings.sessions.preview.one": "{{count}} conversation would be deleted",
+  "settings.sessions.preview.other": "{{count}} conversations would be deleted",
+  "settings.sessions.done.one": "Deleted {{count}} conversation",
+  "settings.sessions.done.other": "Deleted {{count}} conversations",
+  "settings.sessions.confirm.message.one": "{{count}} conversation and all its messages will be permanently deleted. This cannot be undone.",
+  "settings.sessions.confirm.message.other": "{{count}} conversations and all their messages will be permanently deleted. This cannot be undone.",
+
+  "deploy.ongoing.phase.restore": "Restoring previous commit...",
+  "error.page.action.restore": "Restore previous commit",
+  "error.page.action.restoring": "Restoring previous commit...",
+  "error.page.action.restoreTimedOut": "Restore timed out waiting for the server to come back",
 }

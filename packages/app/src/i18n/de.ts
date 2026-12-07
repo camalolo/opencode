@@ -1298,4 +1298,24 @@ export const dict = {
   "help.tabs.persistence": "Wenn Sie die App erneut öffnen, sind Ihre Tabs weiterhin geöffnet.",
   "help.tabs.worktrees":
     "Das neue Design unterstützt Git-Worktrees noch nicht. Diese Funktion folgt in Kürze. Wenn Sie das bisherige Layout vorerst weiterverwenden möchten, können Sie in den Einstellungen zwischen den Layouts wechseln. Beachten Sie jedoch, dass das neue Layout in einigen Wochen dauerhaft verwendet wird.",
+
+  "settings.sessions.title": "Sessions",
+  "settings.sessions.description": "Delete whole conversations that have had no activity for longer than the selected age. Their messages and history are permanently removed.",
+  "settings.sessions.age": "Older than",
+  "settings.sessions.action": "Delete old conversations",
+  "settings.sessions.none": "Nothing to delete",
+  "settings.sessions.progress": "Deleting {{deleted}} of {{total}}",
+  "settings.sessions.failed": "Deletion failed",
+  "settings.sessions.confirm.title": "Delete old conversations?",
+  "settings.sessions.preview.one": "{{count}} conversation would be deleted",
+  "settings.sessions.preview.other": "{{count}} conversations would be deleted",
+  "settings.sessions.done.one": "Deleted {{count}} conversation",
+  "settings.sessions.done.other": "Deleted {{count}} conversations",
+  "settings.sessions.confirm.message.one": "{{count}} conversation and all its messages will be permanently deleted. This cannot be undone.",
+  "settings.sessions.confirm.message.other": "{{count}} conversations and all their messages will be permanently deleted. This cannot be undone.",
+
+  "deploy.ongoing.phase.restore": "Restoring previous commit...",
+  "error.page.action.restore": "Restore previous commit",
+  "error.page.action.restoring": "Restoring previous commit...",
+  "error.page.action.restoreTimedOut": "Restore timed out waiting for the server to come back",
 } satisfies Partial<Record<Keys, string>>

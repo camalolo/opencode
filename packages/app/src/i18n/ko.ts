@@ -1280,4 +1280,24 @@ export const dict = {
 
   "desktop.picker.error.notSelected": "선택기에서 파일을 선택하지 않았습니다",
   "desktop.picker.error.sizeLimit": "선택한 첨부 파일이 {{limit}} MB 제한을 초과합니다",
+
+  "settings.sessions.title": "Sessions",
+  "settings.sessions.description": "Delete whole conversations that have had no activity for longer than the selected age. Their messages and history are permanently removed.",
+  "settings.sessions.age": "Older than",
+  "settings.sessions.action": "Delete old conversations",
+  "settings.sessions.none": "Nothing to delete",
+  "settings.sessions.progress": "Deleting {{deleted}} of {{total}}",
+  "settings.sessions.failed": "Deletion failed",
+  "settings.sessions.confirm.title": "Delete old conversations?",
+  "settings.sessions.preview.other": "{{count}} conversations would be deleted",
+  "settings.sessions.done.other": "Deleted {{count}} conversations",
+  "settings.sessions.confirm.message.other": "{{count}} conversations and all their messages will be permanently deleted. This cannot be undone.",
+
+  "deploy.ongoing.phase.restore": "Restoring previous commit...",
+  "error.page.action.restore": "Restore previous commit",
+  "error.page.action.restoring": "Restoring previous commit...",
+  "error.page.action.restoreTimedOut": "Restore timed out waiting for the server to come back",
+  "settings.sessions.preview.one": "{{count}} conversation would be deleted",
+  "settings.sessions.done.one": "Deleted {{count}} conversation",
+  "settings.sessions.confirm.message.one": "{{count}} conversation and all its messages will be permanently deleted. This cannot be undone.",
 }

@@ -83,6 +83,35 @@ const GlobalDeployStatus = Schema.Struct({
   activeSessions: Schema.optional(Schema.Array(Schema.String)),
 }).annotate({ identifier: "GlobalDeployStatus" })
 
+export const GlobalRetentionQuery = Schema.Struct({
+  days: Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(36500)),
+})
+
+export const GlobalRetentionStartInput = Schema.Struct({
+  days: Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(36500)),
+})
+
+const GlobalRetentionPreview = Schema.Struct({
+  days: Schema.Finite,
+  candidates: Schema.Finite,
+}).annotate({ identifier: "GlobalRetentionPreview" })
+
+const GlobalRetentionStartResult = Schema.Struct({
+  started: Schema.Boolean,
+  reason: Schema.optional(Schema.String),
+  candidates: Schema.optional(Schema.Finite),
+}).annotate({ identifier: "GlobalRetentionStartResult" })
+
+const GlobalRetentionStatus = Schema.Struct({
+  running: Schema.Boolean,
+  days: Schema.optional(Schema.Finite),
+  startedAt: Schema.optional(Schema.Finite),
+  finishedAt: Schema.optional(Schema.Finite),
+  candidates: Schema.optional(Schema.Finite),
+  deleted: Schema.optional(Schema.Finite),
+  error: Schema.optional(Schema.String),
+}).annotate({ identifier: "GlobalRetentionStatus" })
+
 export const GlobalPaths = {
   health: "/global/health",
   event: "/global/event",
@@ -91,6 +120,8 @@ export const GlobalPaths = {
   upgrade: "/global/upgrade",
   deploy: "/global/deploy",
   restore: "/global/restore",
+  retention: "/global/session-retention",
+  retentionStatus: "/global/session-retention/status",
 } as const
 
 export const GlobalApi = HttpApi.make("global").add(
@@ -182,6 +213,37 @@ export const GlobalApi = HttpApi.make("global").add(
           summary: "Restore previous commit",
           description:
             "Undo the last deploy pull by resetting the source checkout to HEAD~1 (history kept, so the next deploy pull fast-forwards back), rebuild the web UI from the restored commit, then restart via the configured restart command. Sessions mid-turn are interrupted and resumed after the restart, same as deploy.",
+        }),
+      ),
+      HttpApiEndpoint.get("retentionPreview", GlobalPaths.retention, {
+        query: GlobalRetentionQuery,
+        success: described(GlobalRetentionPreview, "Sessions that would be deleted"),
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "global.retention.preview",
+          summary: "Preview old sessions",
+          description:
+            "Count whole sessions (parent session and its children) whose newest activity anywhere is older than the given number of days. Read-only.",
+        }),
+      ),
+      HttpApiEndpoint.post("retentionStart", GlobalPaths.retention, {
+        payload: GlobalRetentionStartInput,
+        success: described(GlobalRetentionStartResult, "Session prune started"),
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "global.retention.start",
+          summary: "Delete old sessions",
+          description:
+            "Delete every session the preview would report, in the background. Sessions with a pending sleep are never deleted. Poll the status endpoint for progress.",
+        }),
+      ),
+      HttpApiEndpoint.get("retentionStatus", GlobalPaths.retentionStatus, {
+        success: described(GlobalRetentionStatus, "Session prune status"),
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "global.retention.status",
+          summary: "Get session prune status",
+          description: "Get progress of the running (or last) background session prune.",
         }),
       ),
     )

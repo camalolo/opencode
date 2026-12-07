@@ -12,9 +12,10 @@ import { HttpServerRequest, HttpServerResponse } from "effect/unstable/http"
 import { HttpApiBuilder } from "effect/unstable/httpapi"
 import * as Sse from "effect/unstable/encoding/Sse"
 import { RootHttpApi } from "../api"
-import { GlobalDeployQuery, GlobalUpgradeInput } from "../groups/global"
+import { GlobalDeployQuery, GlobalRetentionQuery, GlobalRetentionStartInput, GlobalUpgradeInput } from "../groups/global"
 import { Deploy } from "@/deploy/deploy"
 import { DeployResume } from "@/deploy/resume"
+import { SessionPrune } from "@/session/prune"
 
 function eventData(data: unknown): Sse.Event {
   const payload = (data as { payload?: { id?: string } } | undefined)?.payload
@@ -115,6 +116,7 @@ export const globalHandlers = HttpApiBuilder.group(RootHttpApi, "global", (handl
     const bridge = yield* EffectBridge.make()
     const deploySvc = yield* Deploy.Service
     const resumeSvc = yield* DeployResume.Service
+    const pruneSvc = yield* SessionPrune.Service
 
     const health = Effect.fn("GlobalHttpApi.health")(function* () {
       return { healthy: true as const, version: InstallationVersion }
@@ -215,6 +217,22 @@ export const globalHandlers = HttpApiBuilder.group(RootHttpApi, "global", (handl
       return yield* deploySvc.restore()
     })
 
+    const retentionPreview = Effect.fn("GlobalHttpApi.retentionPreview")(function* (ctx: {
+      query: typeof GlobalRetentionQuery.Type
+    }) {
+      return yield* pruneSvc.preview(ctx.query.days)
+    })
+
+    const retentionStart = Effect.fn("GlobalHttpApi.retentionStart")(function* (ctx: {
+      payload: typeof GlobalRetentionStartInput.Type
+    }) {
+      return yield* pruneSvc.start(ctx.payload.days)
+    })
+
+    const retentionStatus = Effect.fn("GlobalHttpApi.retentionStatus")(function* () {
+      return yield* pruneSvc.status()
+    })
+
     return handlers
       .handle("health", health)
       .handleRaw("event", event)
@@ -225,5 +243,8 @@ export const globalHandlers = HttpApiBuilder.group(RootHttpApi, "global", (handl
       .handle("deployStatus", deployStatus)
       .handle("deployStart", deployStart)
       .handle("deployRestore", deployRestore)
+      .handle("retentionPreview", retentionPreview)
+      .handle("retentionStart", retentionStart)
+      .handle("retentionStatus", retentionStatus)
   }),
 )

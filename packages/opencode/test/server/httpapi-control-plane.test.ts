@@ -11,6 +11,7 @@ import { Config } from "../../src/config/config"
 import { Deploy } from "../../src/deploy/deploy"
 import { DeployResume } from "../../src/deploy/resume"
 import { Installation } from "../../src/installation"
+import { SessionPrune } from "../../src/session/prune"
 import { ServerAuth } from "../../src/server/auth"
 import { RootHttpApi } from "../../src/server/routes/instance/httpapi/api"
 import { controlHandlers } from "../../src/server/routes/instance/httpapi/handlers/control"
@@ -42,6 +43,14 @@ const apiLayer = HttpRouter.serve(
   Layer.provide(Layer.mock(Config.Service)({})),
   Layer.provide(Layer.mock(Deploy.Service)({ start: () => Effect.succeed({ started: false }), status: () => Effect.succeed({ phase: "idle" as const }) })),
   Layer.provide(Layer.mock(DeployResume.Service)({ consume: () => Effect.void, boot: () => Effect.succeed(undefined) })),
+  Layer.provide(
+    Layer.mock(SessionPrune.Service)({
+      preview: (days: number) => Effect.succeed({ days, candidates: 3 }),
+      start: () => Effect.succeed({ started: true, candidates: 3 }),
+      status: () => Effect.succeed({ running: false, candidates: 3, deleted: 3 }),
+    }),
+  ),
+
   Layer.provide(Layer.mock(Installation.Service)({})),
   Layer.provide(
     Layer.mock(MoveSession.Service)({

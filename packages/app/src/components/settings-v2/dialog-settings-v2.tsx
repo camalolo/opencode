@@ -10,6 +10,7 @@ import { SettingsProvidersV2 } from "./providers"
 import { SettingsWebSearchV2 } from "./websearch"
 import { SettingsModelsV2 } from "./models"
 import { SettingsTasks } from "../settings-tasks"
+import { SettingsSessions } from "./settings-sessions"
 import "./settings-v2.css"
 import { SettingsServersV2 } from "./servers"
 import { useDialog } from "@opencode-ai/ui/context/dialog"
@@ -93,6 +94,10 @@ export const DialogSettings: Component<{
                       <Icon name="console" />
                       {language.t("settings.tasks.tab")}
                     </TabsV2.Trigger>
+                    <TabsV2.Trigger value="sessions">
+                      <Icon name="archive" />
+                      {language.t("settings.sessions.title")}
+                    </TabsV2.Trigger>
                   </div>
                 </div>
               </div>
@@ -123,6 +128,9 @@ export const DialogSettings: Component<{
         </TabsV2.Content>
         <TabsV2.Content value="tasks" class="settings-v2-panel">
           <SettingsTasks />
+        </TabsV2.Content>
+        <TabsV2.Content value="sessions" class="settings-v2-panel">
+          <SettingsSessions />
         </TabsV2.Content>
       </TabsV2>
     </Dialog>
