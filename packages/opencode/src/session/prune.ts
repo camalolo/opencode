@@ -125,14 +125,22 @@ const layer = Layer.effect(
         }
       }).pipe(
         Effect.catchCause((cause) =>
-          Effect.sync(() => {
+          Effect.gen(function* () {
             state.error = Cause.pretty(cause)
+            yield* Effect.logError("session prune failed", { cause: state.error })
           }),
         ),
         Effect.ensuring(
-          Effect.sync(() => {
+          Effect.gen(function* () {
             state.running = false
             state.finishedAt = Date.now()
+            yield* Effect.logInfo("session prune finished", {
+              days: state.days,
+              candidates: state.candidates,
+              deleted: state.deleted,
+              durationMs: state.startedAt ? state.finishedAt - state.startedAt : 0,
+              error: state.error,
+            })
           }),
         ),
       )
@@ -145,7 +153,10 @@ const layer = Layer.effect(
     )
 
     const start: Interface["start"] = Effect.fn("SessionPrune.start")(function* (days: number) {
-      if (state.running) return { started: false, reason: "A prune is already running" }
+      if (state.running) {
+        yield* Effect.logInfo("session prune already running", { days })
+        return { started: false, reason: "A prune is already running" }
+      }
       // Claim the flag before the async scan so two requests cannot both start.
       state.running = true
       state.days = days
@@ -159,15 +170,25 @@ const layer = Layer.effect(
       return yield* Effect.gen(function* () {
         const ids = yield* candidates(days).pipe(
           Effect.catchCause((cause) =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
               state.error = Cause.pretty(cause)
+              yield* Effect.logError("session prune failed", { cause: state.error })
               return [] as SessionID[]
             }),
           ),
         )
         state.candidates = ids.length
         if (state.error) return { started: false, reason: state.error }
-        if (ids.length === 0) return { started: true, candidates: 0 }
+        yield* Effect.logInfo("session prune started", { days, candidates: ids.length })
+        if (ids.length === 0) {
+          yield* Effect.logInfo("session prune finished", {
+            days,
+            candidates: 0,
+            deleted: 0,
+            durationMs: state.startedAt ? Date.now() - state.startedAt : 0,
+          })
+          return { started: true, candidates: 0 }
+        }
         bridge.fork(run(ids))
         forked = true
         return { started: true, candidates: ids.length }
