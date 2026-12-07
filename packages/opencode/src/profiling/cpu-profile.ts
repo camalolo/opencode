@@ -1,0 +1,249 @@
+export * as CpuProfile from "./cpu-profile"
+
+import { mkdir, readdir, rename, stat, unlink, writeFile } from "node:fs/promises"
+import { join } from "node:path"
+
+/**
+ * Always-on CPU sampling for the server process.
+ *
+ * Bun's inspector has no Profiler domain and `--cpu-prof` only flushes on a
+ * clean process exit, so a long-lived server cannot use either for periodic
+ * snapshots. JavaScriptCore's own sampler (the engine behind `--cpu-prof`)
+ * stays active until explicitly drained: `samplingProfilerStackTraces()`
+ * returns every sample collected since the previous call and keeps sampling,
+ * which is exactly what a rotating profiler needs.
+ *
+ * Enabled only when OPENCODE_CPU_PROFILE_DIR is set. Each window is written as
+ * one JSON file with self/total sample counts per function and the hottest
+ * whole stacks; tools/profiling/cpu-report.mjs aggregates them.
+ */
+
+const DRAIN_MS = 60_000
+/** The first file covers only this long so a boot profile appears quickly. */
+const FIRST_WINDOW_MS = 60_000
+const DEFAULT_WINDOW_MS = 15 * 60_000
+const DEFAULT_KEEP_DAYS = 14
+const DEFAULT_MAX_BYTES = 256 * 1024 * 1024
+
+const UNKNOWN_LINE = 4294967295
+
+// Bun 1.4's runtime exposes the sampler but bun-types has not caught up yet.
+declare module "bun:jsc" {
+  function samplingProfilerStackTraces(): Snapshot
+}
+
+export interface FunctionTime {
+  name: string
+  url: string
+  /** 1-based frame line; 0 when the engine does not know it. */
+  line: number
+  /** Samples whose leaf (currently executing) frame was this function. */
+  self: number
+  /** Samples with this function anywhere in the call stack. */
+  total: number
+}
+
+export interface Bucket {
+  from: number
+  to: number
+  samples: number
+  interval: number
+  functions: Map<string, FunctionTime>
+  stacks: Map<string, number>
+}
+
+export interface Frame {
+  name?: string
+  sourceURL?: string
+  line?: number
+  column?: number
+  category?: string
+}
+
+export interface Snapshot {
+  /** Seconds between samples (JavaScriptCore samples at 1ms). */
+  interval: number
+  traces: ReadonlyArray<{ timestamp: number; frames: ReadonlyArray<Frame> }>
+}
+
+export interface Payload {
+  version: 1
+  start: string
+  end: string
+  samples: number
+  intervalMs: number
+  functions: FunctionTime[]
+  stacks: { stack: string; samples: number }[]
+}
+
+export function empty(from: number): Bucket {
+  return { from, to: from, samples: 0, interval: 0.001, functions: new Map(), stacks: new Map() }
+}
+
+function key(frame: Frame) {
+  return `${frame.name ?? "(anonymous)"}\t${frame.sourceURL ?? ""}\t${line(frame)}`
+}
+
+function line(frame: Frame) {
+  return frame.line === undefined || frame.line === UNKNOWN_LINE ? 0 : frame.line
+}
+
+function entry(bucket: Bucket, frame: Frame) {
+  const id = key(frame)
+  const known = bucket.functions.get(id)
+  if (known) return known
+  const created = {
+    name: frame.name ?? "(anonymous)",
+    url: frame.sourceURL ?? "",
+    line: line(frame),
+    self: 0,
+    total: 0,
+  }
+  bucket.functions.set(id, created)
+  return created
+}
+
+/** Adds one drained sampler snapshot to a window bucket. */
+export function aggregate(bucket: Bucket, snapshot: Snapshot) {
+  if (snapshot.traces.length === 0) return
+  bucket.interval = snapshot.interval || bucket.interval
+  bucket.to = Date.now()
+  for (const trace of snapshot.traces) {
+    const leaf = trace.frames[0]
+    if (!leaf) continue
+    bucket.samples++
+    entry(bucket, leaf).self++
+    // A recursive function appears several times in one stack but counts once
+    // towards inclusive samples, matching how callers see its cost.
+    const seen = new Set<string>()
+    for (const frame of trace.frames) {
+      const id = key(frame)
+      if (seen.has(id)) continue
+      seen.add(id)
+      entry(bucket, frame).total++
+    }
+    const stack = trace.frames
+      .slice()
+      .reverse()
+      .map((frame) => frame.name ?? "(anonymous)")
+      .join(" > ")
+    bucket.stacks.set(stack, (bucket.stacks.get(stack) ?? 0) + 1)
+  }
+}
+
+export function payload(bucket: Bucket, limit = 500): Payload {
+  return {
+    version: 1,
+    start: new Date(bucket.from).toISOString(),
+    end: new Date(bucket.to).toISOString(),
+    samples: bucket.samples,
+    intervalMs: bucket.interval * 1000,
+    functions: [...bucket.functions.values()]
+      .sort((a, b) => b.self - a.self || b.total - a.total)
+      .slice(0, limit)
+      .map((item) => ({ ...item })),
+    stacks: [...bucket.stacks.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, limit)
+      .map(([stack, samples]) => ({ stack, samples })),
+  }
+}
+
+/** Writes one window file and drops files beyond the retention limits. */
+export async function write(
+  directory: string,
+  bucket: Bucket,
+  options: { keepDays?: number; maxBytes?: number } = {},
+) {
+  if (bucket.samples === 0) return
+  await mkdir(directory, { recursive: true })
+  const stamp = new Date(bucket.to).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z")
+  const target = join(directory, `cpu-${stamp}.json`)
+  await writeFile(`${target}.tmp`, JSON.stringify(payload(bucket)))
+  await rename(`${target}.tmp`, target)
+  await prune(directory, options)
+}
+
+async function prune(directory: string, options: { keepDays?: number; maxBytes?: number }) {
+  const keepDays = options.keepDays ?? DEFAULT_KEEP_DAYS
+  const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES
+  const names = (await readdir(directory)).filter((name) => name.startsWith("cpu-") && name.endsWith(".json"))
+  const files = await Promise.all(
+    names.map(async (name) => ({ name, info: await stat(join(directory, name)).catch(() => undefined) })),
+  )
+  files.sort((a, b) => (b.info?.mtimeMs ?? 0) - (a.info?.mtimeMs ?? 0))
+  const cutoff = Date.now() - keepDays * 86_400_000
+  let total = 0
+  for (const file of files) {
+    if (!file.info) continue
+    total += file.info.size
+    if (file.info.mtimeMs < cutoff || total > maxBytes) {
+      await unlink(join(directory, file.name)).catch(() => {})
+    }
+  }
+}
+
+let started = false
+
+/**
+ * Starts the sampler in the current process. No-op unless
+ * OPENCODE_CPU_PROFILE_DIR is set (and only the first call has an effect).
+ *
+ * Environment:
+ * - OPENCODE_CPU_PROFILE_DIR      output directory (required to enable)
+ * - OPENCODE_CPU_PROFILE_WINDOW_S seconds per file (default 900)
+ * - OPENCODE_CPU_PROFILE_KEEP_DAYS retention by age (default 14)
+ * - OPENCODE_CPU_PROFILE_MAX_MB   total retention by size (default 256)
+ */
+export function start() {
+  if (started) return
+  const directory = process.env.OPENCODE_CPU_PROFILE_DIR
+  if (!directory) return
+  started = true
+  const windowMs = positive(process.env.OPENCODE_CPU_PROFILE_WINDOW_S, DEFAULT_WINDOW_MS / 1000) * 1000
+  const options = {
+    keepDays: positive(process.env.OPENCODE_CPU_PROFILE_KEEP_DAYS, DEFAULT_KEEP_DAYS),
+    maxBytes: positive(process.env.OPENCODE_CPU_PROFILE_MAX_MB, DEFAULT_MAX_BYTES / 1024 / 1024) * 1024 * 1024,
+  }
+  void run(directory, windowMs, options).catch((error) => {
+    console.warn("[cpu-profile] profiler disabled:", error instanceof Error ? error.message : error)
+  })
+}
+
+function positive(value: string | undefined, fallback: number) {
+  const parsed = value ? Number(value) : Number.NaN
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
+}
+
+async function run(directory: string, windowMs: number, options: { keepDays: number; maxBytes: number }) {
+  // Bun-only API: importing it lazily keeps this module safe to load anywhere.
+  const jsc = await import("bun:jsc")
+  await mkdir(directory, { recursive: true })
+  jsc.startSamplingProfiler()
+  console.log(
+    `[cpu-profile] sampling to ${directory} (window ${windowMs / 1000}s, keep ${options.keepDays}d, max ${Math.round(options.maxBytes / 1024 / 1024)}MB)`,
+  )
+
+  let bucket = empty(Date.now())
+  let files = 0
+  let busy = false
+  const timer = setInterval(() => {
+    if (busy) return
+    busy = true
+    void (async () => {
+      try {
+        aggregate(bucket, jsc.samplingProfilerStackTraces())
+        const elapsed = Date.now() - bucket.from
+        if (elapsed < windowMs && (files > 0 || elapsed < FIRST_WINDOW_MS)) return
+        await write(directory, bucket, options)
+        files++
+        bucket = empty(Date.now())
+      } catch (error) {
+        console.warn("[cpu-profile] drain failed:", error instanceof Error ? error.message : error)
+      } finally {
+        busy = false
+      }
+    })()
+  }, DRAIN_MS)
+  timer.unref()
+}
