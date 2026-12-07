@@ -1055,3 +1055,131 @@ describe("MessageV2 consistency", () => {
     ),
   )
 })
+
+describe("MessageV2.refreshHistory", () => {
+  const seed = Effect.fn("Test.seed")(function* (sessionID: SessionID, start: number, count: number) {
+    const session = yield* SessionNs.Service
+    const ids = [] as MessageID[]
+    for (let i = 0; i < count; i++) {
+      const id = MessageID.ascending()
+      ids.push(id)
+      yield* session.updateMessage({
+        id,
+        sessionID,
+        role: "user",
+        time: { created: start + i },
+        agent: "test",
+        model: { providerID: ProviderV2.ID.make("test"), modelID: ModelV2.ID.make("test") },
+        tools: {},
+        mode: "",
+      })
+      yield* session.updatePart({
+        id: PartID.ascending(),
+        sessionID,
+        messageID: id,
+        type: "text",
+        text: `m${start + i}`,
+      })
+    }
+    return ids
+  })
+
+  it.instance("adds new messages and refreshes the newest message's parts", () =>
+    withSession(({ session, sessionID }) =>
+      Effect.gen(function* () {
+        const ids = yield* seed(sessionID, 1000, 3)
+        const history = yield* MessageV2.stream(sessionID)
+
+        const added = yield* seed(sessionID, 2000, 1)
+        yield* session.updatePart({
+          id: PartID.ascending(),
+          sessionID,
+          messageID: ids[2],
+          type: "text",
+          text: "delta",
+        })
+
+        const next = yield* MessageV2.refreshHistory({ sessionID, history })
+        expect(next?.map((item) => item.info.id)).toEqual([...added, ...ids.slice().reverse()])
+        expect(next?.[1]?.parts.map((part) => (part.type === "text" ? part.text : undefined))).toEqual(["m1002", "delta"])
+      }),
+    ),
+  )
+
+  it.instance("returns unchanged history when nothing changed", () =>
+    withSession(({ sessionID }) =>
+      Effect.gen(function* () {
+        const ids = yield* seed(sessionID, 1000, 3)
+        const history = yield* MessageV2.stream(sessionID)
+
+        const next = yield* MessageV2.refreshHistory({ sessionID, history })
+        expect(next?.map((item) => item.info.id)).toEqual(ids.slice().reverse())
+      }),
+    ),
+  )
+
+  it.instance("does not mutate the cached history", () =>
+    withSession(({ sessionID }) =>
+      Effect.gen(function* () {
+        const ids = yield* seed(sessionID, 1000, 2)
+        const history = yield* MessageV2.stream(sessionID)
+
+        yield* seed(sessionID, 2000, 1)
+        yield* MessageV2.refreshHistory({ sessionID, history })
+
+        expect(history.map((item) => item.info.id)).toEqual(ids.slice().reverse())
+        expect(history[0].parts).toHaveLength(1)
+      }),
+    ),
+  )
+
+  it.instance("returns undefined after a message was deleted", () =>
+    withSession(({ session, sessionID }) =>
+      Effect.gen(function* () {
+        const ids = yield* seed(sessionID, 1000, 3)
+        const history = yield* MessageV2.stream(sessionID)
+
+        yield* session.removeMessage({ sessionID, messageID: ids[1] })
+
+        expect(yield* MessageV2.refreshHistory({ sessionID, history })).toBeUndefined()
+      }),
+    ),
+  )
+
+  it.instance("returns undefined when a message was inserted out of order", () =>
+    withSession(({ sessionID }) =>
+      Effect.gen(function* () {
+        yield* seed(sessionID, 1000, 2)
+        const history = yield* MessageV2.stream(sessionID)
+
+        yield* seed(sessionID, 500, 1)
+
+        expect(yield* MessageV2.refreshHistory({ sessionID, history })).toBeUndefined()
+      }),
+    ),
+  )
+
+  it.instance("returns undefined for an empty history", () =>
+    withSession(({ sessionID }) =>
+      Effect.gen(function* () {
+        yield* seed(sessionID, 1000, 1)
+
+        expect(yield* MessageV2.refreshHistory({ sessionID, history: [] })).toBeUndefined()
+      }),
+    ),
+  )
+
+  it.instance("adds a same-timestamp message when its id sorts later", () =>
+    withSession(({ sessionID }) =>
+      Effect.gen(function* () {
+        const ids = yield* seed(sessionID, 1000, 2)
+        const history = yield* MessageV2.stream(sessionID)
+
+        const added = yield* seed(sessionID, 1001, 1)
+
+        const next = yield* MessageV2.refreshHistory({ sessionID, history })
+        expect(next?.map((item) => item.info.id)).toEqual([...added, ...ids.slice().reverse()])
+      }),
+    ),
+  )
+})

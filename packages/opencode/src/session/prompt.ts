@@ -1231,14 +1231,30 @@ const layer = Layer.effect(
         let step = 0
         let cutSteps = 0
         const session = yield* sessions.get(sessionID).pipe(Effect.orDie)
+        let history: SessionV1.WithParts[] | undefined
+
+        const loadHistory = Effect.fn("SessionPrompt.loadHistory")(function* () {
+          if (history) {
+            const next = yield* MessageV2.refreshHistory({ sessionID, history }).pipe(
+              Effect.provideService(Database.Service, database),
+            )
+            if (next) return (history = next)
+          }
+          return (history = yield* MessageV2.stream(sessionID).pipe(
+            Effect.provideService(Database.Service, database),
+          ))
+        })
 
         while (true) {
           yield* status.set(sessionID, { type: "busy" })
           yield* Effect.logInfo("loop", { "session.id": sessionID, step })
 
-          let msgs = yield* MessageV2.filterCompactedEffect(sessionID).pipe(
-            Effect.provideService(Database.Service, database),
-          )
+          // Copies keep in-turn mutations (reminders, plugin transforms) out of
+          // the cached history that later steps refresh incrementally.
+          let msgs = MessageV2.filterCompacted(yield* loadHistory()).map((message) => ({
+            ...message,
+            parts: [...message.parts],
+          }))
 
           const { user: lastUser, assistant: lastAssistant, finished: lastFinished, tasks } = MessageV2.latest(msgs)
 

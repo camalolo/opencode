@@ -24,9 +24,12 @@ import { NotFoundError } from "@/storage/storage"
 import { and } from "drizzle-orm"
 import { desc } from "drizzle-orm"
 import { eq } from "drizzle-orm"
+import { gt } from "drizzle-orm"
+import { gte } from "drizzle-orm"
 import { inArray } from "drizzle-orm"
 import { lt } from "drizzle-orm"
 import { or } from "drizzle-orm"
+import { sql } from "drizzle-orm"
 import { MessageTable, PartTable, SessionTable } from "@opencode-ai/core/session/sql"
 import { ProviderError } from "@/provider/error"
 import { iife } from "@/util/iife"
@@ -578,6 +581,51 @@ export function filterCompacted(msgs: Iterable<WithParts>) {
 
 export const filterCompactedEffect = Effect.fnUntraced(function* (sessionID: SessionID) {
   return filterCompacted(yield* stream(sessionID))
+})
+
+/**
+ * Refreshes a cached history in stream order (newest first) with what changed
+ * since it was loaded: messages created at or after the newest cached message,
+ * including fresh parts for the newest message, which is still being written.
+ * Parts of older messages are assumed immutable while a turn runs. Returns
+ * undefined when the session no longer matches the cache (deleted messages or a
+ * message inserted out of order) so the caller reloads the history from scratch.
+ */
+export const refreshHistory = Effect.fn("MessageV2.refreshHistory")(function* (input: {
+  sessionID: SessionID
+  history: WithParts[]
+}) {
+  const newest = input.history[0]
+  if (!newest) return undefined
+  const { db } = yield* Database.Service
+  const total = yield* db
+    .select({ count: sql<number>`count(*)` })
+    .from(MessageTable)
+    .where(eq(MessageTable.session_id, input.sessionID))
+    .get()
+    .pipe(Effect.orDie)
+  if (!total) return undefined
+  const rows = yield* db
+    .select()
+    .from(MessageTable)
+    .where(
+      and(
+        eq(MessageTable.session_id, input.sessionID),
+        or(
+          gt(MessageTable.time_created, newest.info.time.created),
+          and(eq(MessageTable.time_created, newest.info.time.created), gte(MessageTable.id, newest.info.id)),
+        ),
+      ),
+    )
+    .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+    .all()
+    .pipe(Effect.orDie)
+  const fresh = yield* hydrate(db, rows)
+  const oldest = fresh.at(-1)
+  if (!oldest) return undefined
+  const merged = [...fresh, ...input.history.filter((message) => isAfter(oldest.info, message.info))]
+  if (merged.length !== total.count) return undefined
+  return merged
 })
 
 // filterCompacted reorders messages for model consumption
