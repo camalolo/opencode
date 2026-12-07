@@ -58,9 +58,8 @@ export interface Interface {
 }
 
 type ToolCall = {
-  partID: SessionV1.ToolPart["id"]
-  messageID: SessionV1.ToolPart["messageID"]
-  sessionID: SessionV1.ToolPart["sessionID"]
+  /** Latest in-memory state; every tool-part writer goes through these helpers. */
+  part: SessionV1.ToolPart
   done: Deferred.Deferred<void>
 }
 
@@ -143,16 +142,7 @@ const layer = Layer.effect(
       const readToolCall = Effect.fn("SessionProcessor.readToolCall")(function* (toolCallID: string) {
         const call = ctx.toolcalls[toolCallID]
         if (!call) return undefined
-        const part = yield* session.getPart({
-          partID: call.partID,
-          messageID: call.messageID,
-          sessionID: call.sessionID,
-        })
-        if (!part || part.type !== "tool") {
-          delete ctx.toolcalls[toolCallID]
-          return undefined
-        }
-        return { call, part }
+        return { call, part: call.part }
       })
 
       const updateToolCall = Effect.fn("SessionProcessor.updateToolCall")(function* (
@@ -167,12 +157,7 @@ const layer = Layer.effect(
           metadataPersistedAt.set(toolCallID, now)
           yield* session.updatePart(part)
         }
-        ctx.toolcalls[toolCallID] = {
-          ...match.call,
-          partID: part.id,
-          messageID: part.messageID,
-          sessionID: part.sessionID,
-        }
+        ctx.toolcalls[toolCallID] = { ...match.call, part }
         return part
       })
 
@@ -244,12 +229,7 @@ const layer = Layer.effect(
             ...existing.part,
             metadata: { ...existing.part.metadata, providerExecuted: true },
           })
-          ctx.toolcalls[input.id] = {
-            ...existing.call,
-            partID: part.id,
-            messageID: part.messageID,
-            sessionID: part.sessionID,
-          }
+          ctx.toolcalls[input.id] = { ...existing.call, part }
           return { call: ctx.toolcalls[input.id], part }
         }
         const part = yield* session.updatePart({
@@ -262,12 +242,7 @@ const layer = Layer.effect(
           state: { status: "pending", input: {}, raw: "" },
           metadata: input.providerExecuted ? { providerExecuted: true } : undefined,
         } satisfies SessionV1.ToolPart)
-        ctx.toolcalls[input.id] = {
-          done: yield* Deferred.make<void>(),
-          partID: part.id,
-          messageID: part.messageID,
-          sessionID: part.sessionID,
-        }
+        ctx.toolcalls[input.id] = { done: yield* Deferred.make<void>(), part }
         return { call: ctx.toolcalls[input.id], part }
       })
 
