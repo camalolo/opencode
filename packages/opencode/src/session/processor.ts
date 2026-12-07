@@ -132,6 +132,63 @@ const layer = Layer.effect(
       const METADATA_FLUSH_MS = 250
       const metadataPersistedAt = new Map<string, number>()
 
+      // Text/reasoning deltas are only UI frames: the accumulated part text is
+      // written by the terminal part update, so publishing one event per
+      // provider chunk mostly costs a JSON encode + broadcast per chunk.
+      // Coalesce frames into one per window; terminal transitions always flush
+      // the remainder, so no text is ever dropped, only its frame granularity.
+      const DELTA_FLUSH_MS = 50
+      const pendingDeltas = new Map<
+        SessionV1.Part["id"],
+        {
+          sessionID: SessionV1.Part["sessionID"]
+          messageID: SessionV1.Part["messageID"]
+          partID: SessionV1.Part["id"]
+          text: string
+          at: number
+        }
+      >()
+
+      const flushDelta = Effect.fnUntraced(function* (partID: SessionV1.Part["id"]) {
+        const pending = pendingDeltas.get(partID)
+        if (!pending?.text) return
+        const text = pending.text
+        pending.text = ""
+        pending.at = Date.now()
+        yield* session.updatePartDelta({
+          sessionID: pending.sessionID,
+          messageID: pending.messageID,
+          partID: pending.partID,
+          field: "text",
+          delta: text,
+        })
+      })
+
+      const flushDeltas = Effect.fnUntraced(function* () {
+        for (const partID of pendingDeltas.keys()) yield* flushDelta(partID)
+      })
+
+      const publishDelta = Effect.fnUntraced(function* (
+        part: Pick<SessionV1.Part, "id" | "messageID" | "sessionID">,
+        delta: string,
+      ) {
+        const now = Date.now()
+        const pending = pendingDeltas.get(part.id)
+        if (!pending) {
+          pendingDeltas.set(part.id, {
+            sessionID: part.sessionID,
+            messageID: part.messageID,
+            partID: part.id,
+            text: delta,
+            at: now,
+          })
+          return
+        }
+        pending.text += delta
+        if (now - pending.at < DELTA_FLUSH_MS) return
+        yield* flushDelta(part.id)
+      })
+
       const settleToolCall = Effect.fn("SessionProcessor.settleToolCall")(function* (toolCallID: string) {
         metadataPersistedAt.delete(toolCallID)
         const done = ctx.toolcalls[toolCallID]?.done
@@ -213,6 +270,7 @@ const layer = Layer.effect(
         // oxlint-disable-next-line no-self-assign -- reactivity trigger
         ctx.reasoningMap[reasoningID].text = ctx.reasoningMap[reasoningID].text
         ctx.reasoningMap[reasoningID].time = { ...ctx.reasoningMap[reasoningID].time, end: Date.now() }
+        yield* flushDelta(ctx.reasoningMap[reasoningID].id)
         yield* session.updatePart(ctx.reasoningMap[reasoningID])
         delete ctx.reasoningMap[reasoningID]
       })
@@ -290,13 +348,7 @@ const layer = Layer.effect(
             if (!(value.id in ctx.reasoningMap)) return
             ctx.reasoningMap[value.id].text += value.text
             if (value.providerMetadata) ctx.reasoningMap[value.id].metadata = value.providerMetadata
-            yield* session.updatePartDelta({
-              sessionID: ctx.reasoningMap[value.id].sessionID,
-              messageID: ctx.reasoningMap[value.id].messageID,
-              partID: ctx.reasoningMap[value.id].id,
-              field: "text",
-              delta: value.text,
-            })
+            yield* publishDelta(ctx.reasoningMap[value.id], value.text)
             return
 
           case "reasoning-end":
@@ -432,6 +484,7 @@ const layer = Layer.effect(
 
           case "step-finish": {
             const completedSnapshot = yield* snapshot.track()
+            yield* flushDeltas()
             if (completedSnapshot) ctx.lastSnapshot = completedSnapshot
             yield* Effect.forEach(Object.keys(ctx.reasoningMap), finishReasoning)
             const usage = Session.getUsage({
@@ -497,13 +550,7 @@ const layer = Layer.effect(
             if (!ctx.currentText) return
             ctx.currentText.text += value.text
             if (value.providerMetadata) ctx.currentText.metadata = value.providerMetadata
-            yield* session.updatePartDelta({
-              sessionID: ctx.currentText.sessionID,
-              messageID: ctx.currentText.messageID,
-              partID: ctx.currentText.id,
-              field: "text",
-              delta: value.text,
-            })
+            yield* publishDelta(ctx.currentText, value.text)
             return
 
           case "text-end":
@@ -524,6 +571,7 @@ const layer = Layer.effect(
               ctx.currentText.time = { start: ctx.currentText.time?.start ?? end, end }
             }
             if (value.providerMetadata) ctx.currentText.metadata = value.providerMetadata
+            yield* flushDelta(ctx.currentText.id)
             yield* session.updatePart(ctx.currentText)
             ctx.currentText = undefined
             return
@@ -534,6 +582,8 @@ const layer = Layer.effect(
       })
 
       const cleanup = Effect.fn("SessionProcessor.cleanup")(function* () {
+        yield* flushDeltas()
+        pendingDeltas.clear()
         if (ctx.snapshot) {
           const patch = yield* snapshot.patch(ctx.snapshot)
           if (patch.files.length) {
