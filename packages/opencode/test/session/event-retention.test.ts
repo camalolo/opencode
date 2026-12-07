@@ -4,7 +4,7 @@ import { EventRetention } from "@opencode-ai/core/event-retention"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 import { EventSequenceTable, EventTable } from "@opencode-ai/core/event/sql"
 import { ID } from "@opencode-ai/core/event"
-import { and, eq } from "drizzle-orm"
+import { eq } from "drizzle-orm"
 import { Effect } from "effect"
 import { testEffect } from "../lib/effect"
 
@@ -45,6 +45,14 @@ const seed = Effect.gen(function* () {
       data: { sessionID: aggregate, info: { time: { updated: Date.now() - 30 * DAY } } },
     },
     {
+      id: ID.make("evt_ret_old_msg_created"),
+      aggregate_id: aggregate,
+      seq: seq++,
+      type: "message.updated.1",
+      // real message events only carry created/completed, never updated
+      data: { sessionID: aggregate, info: { time: { created: Date.now() - 30 * DAY } } },
+    },
+    {
       id: ID.make("evt_ret_old_session"),
       aggregate_id: aggregate,
       seq: seq++,
@@ -65,7 +73,7 @@ describe("event.retention", () => {
         const { db } = yield* Database.Service
 
         const deleted = yield* EventRetention.sweep(db)
-        expect(deleted).toBe(2)
+        expect(deleted).toBe(3)
 
         const left = yield* db
           .select()
@@ -76,6 +84,7 @@ describe("event.retention", () => {
         const remaining = new Set(left.map((row) => row.id))
         expect(remaining.has(ID.make("evt_ret_old_part"))).toBe(false)
         expect(remaining.has(ID.make("evt_ret_old_msg"))).toBe(false)
+        expect(remaining.has(ID.make("evt_ret_old_msg_created"))).toBe(false)
         expect(remaining.has(ID.make("evt_ret_new_part"))).toBe(true)
         expect(remaining.has(ID.make("evt_ret_old_session"))).toBe(true)
 

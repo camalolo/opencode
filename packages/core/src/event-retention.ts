@@ -20,16 +20,18 @@ const SWEEP_EVERY = "6 hours"
 const PRUNED_TYPES = ["message.part.updated.1", "message.updated.1"]
 
 // The pruned events stamp different fields: part updates carry a top-level
-// time, message updates carry the info's update time. The `event_type_time_idx`
-// expression index (migration 20261117044300) indexes that exact expression
-// next to `type`, so these batch selects seek straight to prunable rows.
-// Before it existed, every batch select full-scanned the journal instead —
-// walking rowids forward until it filled 2000 matches (or hit the end), which
-// in steady state read every remaining blob in the database: 60-90s per pass
-// on the largest fleet database, and because every statement serializes
-// behind the database semaphore, the whole server stalled with it on every
-// boot and every 6-hour sweep.
-const eventTime = sql`(coalesce(json_extract(${EventTable.data}, '$.time'), json_extract(${EventTable.data}, '$.info.time.updated')))`
+// time, assistant messages carry info.time.completed and every message carries
+// info.time.created (there is no info.time.updated on message events, even
+// though session events have one). The `event_type_time_idx` expression index
+// (migration 20261207130000) indexes exactly this expression next to `type`,
+// so these batch selects seek straight to prunable rows.
+// Before the index existed, every batch select full-scanned the journal
+// instead — walking rowids forward until it filled 2000 matches (or hit the
+// end), which in steady state read every remaining blob in the database:
+// 60-90s per pass on the largest fleet database, and because every statement
+// serializes behind the database semaphore, the whole server stalled with it
+// on every boot and every 6-hour sweep.
+const eventTime = sql`(coalesce(json_extract(${EventTable.data}, '$.time'), json_extract(${EventTable.data}, '$.info.time.updated'), json_extract(${EventTable.data}, '$.info.time.completed'), json_extract(${EventTable.data}, '$.info.time.created')))`
 
 export const sweep = Effect.fn("EventRetention.sweep")(function* (db: Database.Interface["db"]) {
   const cutoff = Date.now() - RETENTION_MS
