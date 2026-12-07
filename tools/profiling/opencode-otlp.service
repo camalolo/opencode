@@ -3,7 +3,9 @@ Description=OpenCode OTLP trace collector (spans -> ~/.local/share/opencode/log/
 After=network.target
 
 [Service]
-ExecStart=/usr/bin/env node %h/Sources/opencode/tools/profiling/otlp-collector.mjs
+# Run the deployed clone, not a development tree: the collector is part of the
+# fleet runtime and must not change when a dev checkout is edited or moved.
+ExecStart=/usr/bin/env node %h/.local/opt/opencode/tools/profiling/otlp-collector.mjs
 Restart=on-failure
 RestartSec=5
 
