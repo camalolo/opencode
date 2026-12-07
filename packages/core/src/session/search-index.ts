@@ -6,6 +6,7 @@ import type { EffectDrizzleSqlite } from "@opencode-ai/effect-drizzle-sqlite"
 import { Database } from "../database/database"
 import { SearchDatabase, PartSearchTextTable } from "../database/search-database"
 import { makeGlobalNode } from "../effect/app-node"
+import { KeyedMutex } from "../effect/keyed-mutex"
 import { Idle } from "../idle"
 import { MessageTable, PartTable, SessionTable } from "./sql"
 import { SessionV1 } from "../v1/session"
@@ -47,6 +48,24 @@ const BATCH_MIN = 50
 // database worker thread, so a large batch delays the sync loop's own next
 // step (and grows the write transaction) without blocking the event loop.
 const BATCH_MAX = 2000
+
+/**
+ * A process builds this service more than once: the app runtime provides one
+ * copy and every location entry builds another, each with its own connection
+ * to the same search database. Index transactions can outlive the 5s
+ * busy_timeout, so all copies in the process serialize their writes; without
+ * this, concurrent BEGIN IMMEDIATE transactions fail with "database is
+ * locked".
+ */
+const syncLocks = KeyedMutex.makeUnsafe<string>()
+
+/**
+ * Only one copy runs the background sync loop as well; the others stand by and
+ * take over when the owner's layer is disposed. Otherwise every copy polls and
+ * writes the same index concurrently.
+ */
+const loopOwners = new Map<string, object>()
+const STANDBY_MS = 30_000
 
 export interface Interface {
   /** Brings the index up to date: new parts, changed parts, orphan cleanup. */
@@ -179,6 +198,23 @@ const layer = Layer.effect(
     // database, so indexer transactions cannot block session persistence.
     const { db } = yield* Database.Service
     const { db: search } = yield* SearchDatabase.Service
+    const path = SearchDatabase.path()
+
+    // The owner token is unique per layer build; the map is process-wide.
+    const owner = {}
+    const ownsLoop = () => {
+      const current = loopOwners.get(path)
+      if (current === undefined) {
+        loopOwners.set(path, owner)
+        return true
+      }
+      return current === owner
+    }
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        if (loopOwners.get(path) === owner) loopOwners.delete(path)
+      }),
+    )
 
     const lock = Semaphore.makeUnsafe(1)
     const frontierRow = yield* search
@@ -349,7 +385,8 @@ const layer = Layer.effect(
           .all()
           .pipe(Effect.orDie)
         const known = new Set(alive.map((row) => row.id))
-        for (const id of ids.filter((item) => !known.has(item))) {
+        const missing = ids.filter((id) => !known.has(id))
+        for (const id of missing) {
           yield* search
             .transaction(
               (tx) =>
@@ -361,6 +398,8 @@ const layer = Layer.effect(
             )
             .pipe(Effect.orDie)
         }
+        if (missing.length > 0)
+          yield* Effect.logInfo("session search index dropped stale sessions", { sessions: missing.length })
       }
 
       const rows = yield* search
@@ -400,19 +439,22 @@ const layer = Layer.effect(
           { behavior: "immediate" },
         )
         .pipe(Effect.orDie)
+      yield* Effect.logInfo("session search index dropped stale parts", { parts: missing.length })
     })
 
     const run = (options?: { budget?: number; refresh?: number; sweep?: boolean }) =>
-      lock.withPermit(
-        Effect.gen(function* () {
-          yield* catchUp(options?.budget ?? batch)
-          // Streaming refresh is pointless until the backlog is indexed; the
-          // loop passes refresh: 0 to pace steady-state churn to every 5th
-          // tick, while explicit calls always refresh recent parts.
-          const refreshBudget = options?.refresh ?? (options?.budget ? 500 : 2000)
-          if ((caughtUp || options?.budget) && refreshBudget > 0) yield* refresh(refreshBudget)
-          if (options?.sweep) yield* sweep
-        }),
+      syncLocks.withLock(path)(
+        lock.withPermit(
+          Effect.gen(function* () {
+            yield* catchUp(options?.budget ?? batch)
+            // Streaming refresh is pointless until the backlog is indexed; the
+            // loop passes refresh: 0 to pace steady-state churn to every 5th
+            // tick, while explicit calls always refresh recent parts.
+            const refreshBudget = options?.refresh ?? (options?.budget ? 500 : 2000)
+            if ((caughtUp || options?.budget) && refreshBudget > 0) yield* refresh(refreshBudget)
+            if (options?.sweep) yield* sweep
+          }),
+        ),
       )
 
     const sync = (options?: { budget?: number; refresh?: number; sweep?: boolean }) =>
@@ -425,6 +467,7 @@ const layer = Layer.effect(
     let loopTicks = 0
     yield* Effect.forever(
       Effect.suspend(() => {
+        if (!ownsLoop()) return Effect.sleep(Duration.millis(STANDBY_MS))
         // The loop paces refresh and sweep itself; explicit sync callers get
         // exactly what they asked for.
         const sweepThisTick = loopTicks % 20 === 1
