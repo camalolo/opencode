@@ -12,6 +12,27 @@ All accept a `BASE` env override (`export BASE=http://127.0.0.1:4096`).
   (needs patch 03; threshold `OPENCODE_SLOW_REQUEST_MS`, default 250ms).
   `node slow-report.mjs [file]` · default `~/.local/share/opencode/log/slow-requests.jsonl`
 
+## Streaming benchmark (throwaway instance)
+
+- **stream-bench/run.sh** — the default way to validate a change that touches
+  streaming/prompt/processor hot paths before committing: boots an isolated
+  opencode instance (own port 4097, isolated XDG dirs under
+  `${BENCH_DIR:-/tmp/opencode/stream-bench}/<label>`, no channel db) against
+  **mock-llm.ts** (OpenAI-compatible SSE stub, port 4098, `MOCK_CHUNKS=600`).
+  It runs one warmup plus three measured prompts and prints JSON per prompt:
+  `cpu_ms` from the server's `/proc/<pid>/stat`, `wall_ms`, SSE
+  `message.part.delta` frame count, persisted text length + exact-text check.
+  `./run.sh <label>` (repo root) · env `MOCK_CHUNKS`, `MOCK_DELAY_MS`,
+  `SRV_PORT`, `MOCK_PORT`, `BENCH_DIR`.
+  Use min/median of tags `a/b/c`, not `warmup`: the first prompt after boot
+  pays cold JIT/instance cost and is high-variance; the shared box also
+  fluctuates, so compare the minimum across a couple of runs. It unsets
+  `OPENCODE_CPU_PROFILE_DIR`/`OTEL_EXPORTER_OTLP_ENDPOINT` so a dev shell's
+  real profiling env can't leak into the throwaway instance, and kills the
+  `bun run` child with a bracketed `pkill` pattern.
+  Swap variants with `git stash push -u -- packages/opencode/src/session/processor.ts`
+  and compare; delete `${BENCH_DIR}` freely.
+
 ## Traces (needs patch 04 + collector)
 
 - **otlp-collector.mjs** — minimal OTLP/HTTP collector: `/v1/traces` → JSONL spans.
