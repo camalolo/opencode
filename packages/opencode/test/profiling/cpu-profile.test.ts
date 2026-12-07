@@ -43,6 +43,15 @@ describe("cpu profile", () => {
     ])
   })
 
+  it("keeps window boundaries on schedule so a window equal to the drain interval still repeats", () => {
+    expect(CpuProfile.schedule(1000, 900, 999)).toBeUndefined()
+    expect(CpuProfile.schedule(1000, 900, 1000)).toBe(1900)
+    expect(CpuProfile.schedule(1000, 900, 1001)).toBe(1900)
+    expect(CpuProfile.schedule(1000, 60, 1000)).toBe(1060)
+    expect(CpuProfile.schedule(1060, 60, 1120)).toBe(1180)
+    expect(CpuProfile.schedule(1000, 900, 5000)).toBe(5500)
+  })
+
   it("writes a window file and prunes files older than the retention", async () => {
     const directory = await mkdtemp(join(tmpdir(), "cpu-profile-"))
     const old = join(directory, "cpu-20250101T000000Z.json")

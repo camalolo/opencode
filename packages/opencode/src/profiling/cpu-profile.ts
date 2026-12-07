@@ -149,6 +149,21 @@ export function payload(bucket: Bucket, limit = 500): Payload {
   }
 }
 
+/**
+ * Window boundaries are scheduled, not measured from the previous write: a
+ * drain that lands a few milliseconds after its boundary would otherwise never
+ * reach a window that is a multiple of the drain interval (the timer fires
+ * exactly DRAIN_MS apart, and the write itself costs a little time).
+ *
+ * Returns the next boundary, or undefined when no window is due yet.
+ */
+export function schedule(next: number, windowMs: number, now: number) {
+  if (now < next) return undefined
+  let boundary = next
+  while (boundary <= now) boundary += windowMs
+  return boundary
+}
+
 /** Writes one window file and drops files beyond the retention limits. */
 export async function write(
   directory: string,
@@ -225,7 +240,7 @@ async function run(directory: string, windowMs: number, options: { keepDays: num
   )
 
   let bucket = empty(Date.now())
-  let files = 0
+  let next = bucket.from + Math.min(FIRST_WINDOW_MS, windowMs)
   let busy = false
   const timer = setInterval(() => {
     if (busy) return
@@ -233,10 +248,10 @@ async function run(directory: string, windowMs: number, options: { keepDays: num
     void (async () => {
       try {
         aggregate(bucket, jsc.samplingProfilerStackTraces())
-        const elapsed = Date.now() - bucket.from
-        if (elapsed < windowMs && (files > 0 || elapsed < FIRST_WINDOW_MS)) return
+        const boundary = schedule(next, windowMs, Date.now())
+        if (boundary === undefined) return
         await write(directory, bucket, options)
-        files++
+        next = boundary
         bucket = empty(Date.now())
       } catch (error) {
         console.warn("[cpu-profile] drain failed:", error instanceof Error ? error.message : error)
