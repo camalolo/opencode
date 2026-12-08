@@ -497,6 +497,53 @@ export function stream(sessionID: SessionID) {
   })
 }
 
+/**
+ * Loads one turn in chronological order: the message itself plus the assistant
+ * messages it spawned. Diff summaries need a turn's step snapshots and nothing
+ * else, so this avoids re-reading (and hydrating) the rest of a long session.
+ */
+export const turn = Effect.fn("MessageV2.turn")(function* (input: {
+  sessionID: SessionID
+  messageID: MessageID
+}) {
+  const { db } = yield* Database.Service
+  const ids = yield* db
+    .all<{ id: MessageID }>(
+      sql`
+        SELECT id FROM message
+        WHERE session_id = ${input.sessionID}
+          AND (id = ${input.messageID} OR json_extract(data, '$.parentID') = ${input.messageID})
+      `,
+    )
+    .pipe(Effect.orDie)
+  if (ids.length === 0) {
+    const row = yield* db
+      .select({ id: SessionTable.id })
+      .from(SessionTable)
+      .where(eq(SessionTable.id, input.sessionID))
+      .get()
+      .pipe(Effect.orDie)
+    if (!row) return yield* new NotFoundError({ message: `Session not found: ${input.sessionID}` })
+    return [] as WithParts[]
+  }
+  const rows = yield* db
+    .select()
+    .from(MessageTable)
+    .where(
+      and(
+        eq(MessageTable.session_id, input.sessionID),
+        inArray(
+          MessageTable.id,
+          ids.map((row) => row.id),
+        ),
+      ),
+    )
+    .orderBy(MessageTable.time_created, MessageTable.id)
+    .all()
+    .pipe(Effect.orDie)
+  return yield* hydrate(db, rows)
+})
+
 export function parts(messageID: MessageID) {
   return Effect.gen(function* () {
     const { db } = yield* Database.Service

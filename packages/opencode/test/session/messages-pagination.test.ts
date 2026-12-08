@@ -574,6 +574,76 @@ describe("Session.messages", () => {
   )
 })
 
+describe("Session.turn", () => {
+  it.instance("returns the message and its assistant children in order", () =>
+    withSession(({ session, sessionID }) =>
+      Effect.gen(function* () {
+        const first = yield* addUser(sessionID, "first")
+        const firstReply = yield* addAssistant(sessionID, first, { finish: "stop" })
+        yield* addUser(sessionID, "second")
+
+        const result = yield* session.turn({ sessionID, messageID: first })
+        expect(result.map((item) => item.info.id)).toEqual([first, firstReply])
+      }),
+    ),
+  )
+
+  it.instance("fails with NotFoundError for non-existent session", () =>
+    Effect.gen(function* () {
+      const session = yield* SessionNs.Service
+      const fake = "non-existent-session" as SessionID
+      const error = yield* Effect.flip(session.turn({ sessionID: fake, messageID: "msg_missing" as MessageID }))
+      expect(error).toBeInstanceOf(NotFoundError)
+      expect(error.message).toBe(`Session not found: ${fake}`)
+    }),
+  )
+})
+
+describe("MessageV2.turn", () => {
+  it.instance("hydrates parts and excludes other turns", () =>
+    withSession(({ sessionID }) =>
+      Effect.gen(function* () {
+        const first = yield* addUser(sessionID, "first")
+        const firstReply = yield* addAssistant(sessionID, first, { finish: "stop" })
+        const second = yield* addUser(sessionID, "second")
+        const secondReply = yield* addAssistant(sessionID, second, { finish: "stop" })
+        const session = yield* SessionNs.Service
+        yield* session.updatePart({
+          id: PartID.ascending(),
+          sessionID,
+          messageID: firstReply,
+          type: "text",
+          text: "reply",
+        })
+
+        const result = yield* MessageV2.turn({ sessionID, messageID: first })
+        expect(result.map((item) => item.info.id)).toEqual([first, firstReply])
+        expect(result[1]?.parts.map((part) => (part.type === "text" ? part.text : undefined))).toEqual(["reply"])
+        expect(result.map((item) => item.info.id)).not.toContain(secondReply)
+      }),
+    ),
+  )
+
+  it.instance("returns an empty list for an unknown message in an existing session", () =>
+    withSession(({ sessionID }) =>
+      Effect.gen(function* () {
+        yield* addUser(sessionID, "only")
+
+        expect(yield* MessageV2.turn({ sessionID, messageID: "msg_missing" as MessageID })).toEqual([])
+      }),
+    ),
+  )
+
+  it.instance("fails with NotFoundError for non-existent session", () =>
+    Effect.gen(function* () {
+      const fake = "non-existent-session" as SessionID
+      const error = yield* Effect.flip(MessageV2.turn({ sessionID: fake, messageID: "msg_missing" as MessageID }))
+      expect(error).toBeInstanceOf(NotFoundError)
+      expect(error.message).toBe(`Session not found: ${fake}`)
+    }),
+  )
+})
+
 describe("Session.findMessage", () => {
   it.instance("searches newest-first", () =>
     withSession(({ session, sessionID }) =>
