@@ -1895,6 +1895,7 @@ export type McpLocalConfig = {
     [key: string]: string
   }
   enabled?: boolean
+  pool?: boolean
   timeout?: number
 }
 
@@ -1923,6 +1924,7 @@ export type McpRemoteConfig = {
    * OAuth authentication configuration for the MCP server. Set to false to disable OAuth auto-detection.
    */
   oauth?: McpOAuthConfig | false
+  pool?: boolean
   timeout?: number
 }
 

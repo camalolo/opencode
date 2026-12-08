@@ -116,14 +116,15 @@ use the mcp_everything tool to add the number 3 and 4
 
 Here are all the options for configuring a local MCP server.
 
-| Option        | Type    | Required | Description                                                                              |
-| ------------- | ------- | -------- | ---------------------------------------------------------------------------------------- |
-| `type`        | String  | Y        | Type of MCP server connection, must be `"local"`.                                        |
-| `command`     | Array   | Y        | Command and arguments to run the MCP server.                                             |
-| `cwd`         | String  |          | Working directory for the MCP server process. Relative paths resolve from the workspace. |
-| `environment` | Object  |          | Environment variables to set when running the server.                                    |
-| `enabled`     | Boolean |          | Enable or disable the MCP server on startup.                                             |
-| `timeout`     | Number  |          | Timeout in ms for fetching tools from the MCP server. Defaults to 5000 (5 seconds).      |
+| Option        | Type    | Required | Description                                                                               |
+| ------------- | ------- | -------- | ----------------------------------------------------------------------------------------- |
+| `type`        | String  | Y        | Type of MCP server connection, must be `"local"`.                                         |
+| `command`     | Array   | Y        | Command and arguments to run the MCP server.                                              |
+| `cwd`         | String  |          | Working directory for the MCP server process. Relative paths resolve from the workspace.  |
+| `environment` | Object  |          | Environment variables to set when running the server.                                     |
+| `enabled`     | Boolean |          | Enable or disable the MCP server on startup.                                              |
+| `pool`        | Boolean |          | Share one connection across directories. A local server needs a fixed `cwd` to be shared. |
+| `timeout`     | Number  |          | Timeout in ms for fetching tools from the MCP server. Defaults to 5000 (5 seconds).       |
 
 ---
 
@@ -160,6 +161,7 @@ The `url` is the URL of the remote MCP server and with the `headers` option you 
 | `enabled` | Boolean |          | Enable or disable the MCP server on startup.                                        |
 | `headers` | Object  |          | Headers to send with the request.                                                   |
 | `oauth`   | Object  |          | OAuth authentication configuration. See [OAuth](#oauth) section below.              |
+| `pool`    | Boolean |          | Share one connection across directories.                                            |
 | `timeout` | Number  |          | Timeout in ms for fetching tools from the MCP server. Defaults to 5000 (5 seconds). |
 
 ---
@@ -287,6 +289,31 @@ opencode mcp debug my-oauth-server
 ```
 
 The `mcp debug` command shows the current auth status, tests HTTP connectivity, and attempts the OAuth discovery flow.
+
+---
+
+## Shared connections
+
+One OpenCode server can have many directories open, and each one connects to every MCP server on its own. Set `pool` to `true` to let directories with the same server settings share one connection and one tool list:
+
+```json title="opencode.json"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "my-local-mcp-server": {
+      "type": "local",
+      "command": ["npx", "-y", "my-mcp-command"],
+      "cwd": "~",
+      "pool": true
+    }
+  }
+}
+```
+
+- Directories share a connection only when everything that changes it matches: the URL, headers and OAuth settings for a remote server, and the command, working directory, environment and timeout for a local one.
+- A local server is shared only when it has a fixed `cwd`, such as `"~"`. Without one it runs in each project's folder, so each project gets its own and OpenCode logs a warning.
+- A shared connection has no roots, since the MCP roots capability belongs to a single directory.
+- The connection closes as soon as the last directory using it closes or disconnects the server.
 
 ---
 

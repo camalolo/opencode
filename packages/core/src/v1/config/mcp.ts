@@ -17,6 +17,10 @@ export const Local = Schema.Struct({
   enabled: Schema.optional(Schema.Boolean).annotate({
     description: "Enable or disable the MCP server on startup",
   }),
+  pool: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "Share one connection across directories with identical settings. A local server needs a fixed cwd to be shared. Defaults to false.",
+  }),
   timeout: Schema.optional(PositiveInt).annotate({
     description: "Timeout in ms for MCP server requests. Defaults to 5000 (5 seconds) if not specified.",
   }),
@@ -52,6 +56,9 @@ export const Remote = Schema.Struct({
   }),
   oauth: Schema.optional(Schema.Union([OAuth, Schema.Literal(false)])).annotate({
     description: "OAuth authentication configuration for the MCP server. Set to false to disable OAuth auto-detection.",
+  }),
+  pool: Schema.optional(Schema.Boolean).annotate({
+    description: "Share one connection across directories with identical settings. Defaults to false.",
   }),
   timeout: Schema.optional(PositiveInt).annotate({
     description: "Timeout in ms for MCP server requests. Defaults to 5000 (5 seconds) if not specified.",

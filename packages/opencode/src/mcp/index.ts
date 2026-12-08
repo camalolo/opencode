@@ -1,3 +1,4 @@
+import os from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
@@ -20,13 +21,12 @@ import { ConfigMCPV1 } from "@opencode-ai/core/v1/config/mcp"
 import { NamedError } from "@opencode-ai/core/util/error"
 import { InstallationVersion } from "@opencode-ai/core/installation/version"
 import { withTimeout } from "@/util/timeout"
-import { FSUtil } from "@opencode-ai/core/fs-util"
 import { McpOAuthPendingProvider, McpOAuthProvider, OAUTH_CALLBACK_PATH } from "./oauth-provider"
 import { McpOAuthCallback } from "./oauth-callback"
 import { McpAuth } from "./auth"
 import { EventV2Bridge } from "@/event-v2-bridge"
 import { TuiEvent } from "@/server/tui-event"
-import { Cause, Effect, Exit, Layer, Context, Schema, Stream } from "effect"
+import { Cause, Deferred, Effect, Exit, Layer, Context, Schema, Stream } from "effect"
 import { EffectBridge } from "@/effect/bridge"
 import { InstanceState } from "@/effect/instance-state"
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process"
@@ -72,11 +72,18 @@ export class NotFoundError extends Schema.TaggedErrorClass<NotFoundError>()("MCP
 
 type MCPClient = Client
 
-function createClient(directory: string) {
-  const client = new Client({ name: "opencode", version: InstallationVersion }, CLIENT_OPTIONS)
-  client.setRequestHandler(ListRootsRequestSchema, () =>
-    Promise.resolve({ roots: [{ uri: pathToFileURL(directory).href }] }),
+// A shared connection serves several directories, so it advertises no roots: the MCP roots
+// capability is per client, and claiming one directory's root for the others would be wrong.
+function createClient(directory: string | null) {
+  const client = new Client(
+    { name: "opencode", version: InstallationVersion },
+    directory === null ? { capabilities: {} } : CLIENT_OPTIONS,
   )
+  if (directory !== null) {
+    client.setRequestHandler(ListRootsRequestSchema, () =>
+      Promise.resolve({ roots: [{ uri: pathToFileURL(directory).href }] }),
+    )
+  }
   return client
 }
 
@@ -129,6 +136,7 @@ interface CreateResult {
   status: Status
   defs?: MCPToolDef[]
   instructions?: string
+  pooled?: PoolEntry
 }
 
 interface AuthResult {
@@ -145,6 +153,20 @@ interface State {
   clients: Record<string, MCPClient>
   defs: Record<string, MCPToolDef[]>
   instructions: Record<string, string>
+  /** Entries this directory holds in the process-wide connection pool. */
+  pooled: Record<string, PoolEntry>
+  bridge: EffectBridge.Shape
+}
+
+interface PoolEntry {
+  readonly key: string
+  readonly name: string
+  readonly client: MCPClient
+  readonly timeout?: number
+  defs: MCPToolDef[]
+  instructions?: string
+  /** Directories using this connection, with the state to notify when it changes. */
+  readonly holders: Map<string, State>
 }
 
 export interface ServerInstructions {
@@ -215,14 +237,17 @@ const layer = Layer.effect(
      * Connect a client via the given transport with resource safety:
      * on failure the transport is closed; on success the caller owns it.
      */
-    const connectTransport = Effect.fn("MCP.connectTransport")(function* (transport: Transport, timeout: number) {
-      const directory = yield* InstanceState.directory
+    const connectTransport = Effect.fn("MCP.connectTransport")(function* (
+      transport: Transport,
+      timeout: number,
+      roots: string | null,
+    ) {
       return yield* Effect.acquireUseRelease(
         Effect.succeed(transport),
         (t) =>
           Effect.tryPromise({
             try: () => {
-              const client = createClient(directory)
+              const client = createClient(roots)
               return withTimeout(client.connect(t), timeout).then(() => client)
             },
             catch: (e) => (e instanceof Error ? e : new Error(String(e))),
@@ -236,6 +261,7 @@ const layer = Layer.effect(
     const connectRemote = Effect.fn("MCP.connectRemote")(function* (
       key: string,
       mcp: ConfigMCPV1.Info & { type: "remote" },
+      roots: string | null,
     ) {
       const oauthDisabled = mcp.oauth === false
       const oauthConfig = typeof mcp.oauth === "object" ? mcp.oauth : undefined
@@ -287,7 +313,7 @@ const layer = Layer.effect(
       let lastStatus: Status | undefined
 
       for (const { name, transport } of transports) {
-        const result = yield* connectTransport(transport, connectTimeout).pipe(
+        const result = yield* connectTransport(transport, connectTimeout, roots).pipe(
           Effect.map((client) => ({ client, transportName: name })),
           Effect.catch((error) => {
             const lastError = error instanceof Error ? error : new Error(String(error))
@@ -340,10 +366,11 @@ const layer = Layer.effect(
     const connectLocal = Effect.fn("MCP.connectLocal")(function* (
       key: string,
       mcp: ConfigMCPV1.Info & { type: "local" },
+      roots: string | null,
     ) {
       const [cmd, ...args] = mcp.command
       const baseDir = yield* InstanceState.directory
-      const cwd = mcp.cwd ? path.resolve(baseDir, mcp.cwd) : baseDir
+      const cwd = resolveCwd(baseDir, mcp.cwd)
       const transport = new StdioClientTransport({
         stderr: "pipe",
         command: cmd,
@@ -357,7 +384,7 @@ const layer = Layer.effect(
       })
 
       const connectTimeout = mcp.timeout ?? DEFAULT_TIMEOUT
-      return yield* connectTransport(transport, connectTimeout).pipe(
+      return yield* connectTransport(transport, connectTimeout, roots).pipe(
         Effect.map((client): { client: MCPClient | undefined; status: Status } => ({
           client,
           status: { status: "connected" },
@@ -369,50 +396,101 @@ const layer = Layer.effect(
       )
     })
 
-    const create = Effect.fn("MCP.create")(
-      function* (key: string, mcp: ConfigMCPV1.Info) {
-        if (mcp.enabled === false) {
-          return DISABLED_RESULT
+    type PooledCreate =
+      | { readonly ok: true; readonly entry: PoolEntry }
+      | { readonly ok: false; readonly status: Status }
+
+    const pool = new Map<string, PoolEntry>()
+    const pending = new Map<string, Deferred.Deferred<PooledCreate>>()
+    // Local servers without a fixed cwd run in each directory, so they can never be shared.
+    const unfixed = new Set<string>()
+
+    function resolveCwd(baseDir: string, cwd: string | undefined) {
+      if (cwd === undefined) return baseDir
+      if (cwd === "~") return os.homedir()
+      if (cwd.startsWith("~/")) return path.join(os.homedir(), cwd.slice(2))
+      return path.resolve(baseDir, cwd)
+    }
+
+    const sorted = (value: Record<string, string> | undefined) =>
+      value ? Object.entries(value).toSorted(([a], [b]) => a.localeCompare(b)) : null
+
+    // Everything that could make two servers behave differently. The name is part of it so a
+    // project config that overrides one server never lands on another server's connection.
+    function poolKey(name: string, mcp: ConfigMCPV1.Info, baseDir: string) {
+      if (mcp.type === "remote")
+        return JSON.stringify([
+          "remote",
+          name,
+          mcp.url,
+          sorted(mcp.headers),
+          mcp.oauth === false
+            ? false
+            : mcp.oauth === undefined
+              ? null
+              : [
+                  mcp.oauth.clientId ?? null,
+                  mcp.oauth.clientSecret ?? null,
+                  mcp.oauth.scope ?? null,
+                  mcp.oauth.callbackPort ?? null,
+                  mcp.oauth.redirectUri ?? null,
+                ],
+          mcp.timeout ?? null,
+        ])
+      return JSON.stringify([
+        "local",
+        name,
+        mcp.command,
+        resolveCwd(baseDir, mcp.cwd),
+        sorted(mcp.environment),
+        mcp.timeout ?? null,
+      ])
+    }
+
+    const canPool = Effect.fnUntraced(function* (name: string, mcp: ConfigMCPV1.Info) {
+      if (mcp.pool !== true) return false
+      if (mcp.type === "local" && mcp.cwd === undefined) {
+        if (!unfixed.has(name)) {
+          unfixed.add(name)
+          yield* Effect.logWarning("mcp pool ignored: local server has no fixed cwd, so each directory runs its own", {
+            server: name,
+          })
         }
+        return false
+      }
+      return true
+    })
 
-        const { client: mcpClient, status } =
-          mcp.type === "remote"
-            ? yield* connectRemote(key, mcp as ConfigMCPV1.Info & { type: "remote" })
-            : yield* connectLocal(key, mcp as ConfigMCPV1.Info & { type: "local" })
+    const open = Effect.fnUntraced(function* (key: string, mcp: ConfigMCPV1.Info, roots: string | null) {
+      const { client: mcpClient, status } =
+        mcp.type === "remote"
+          ? yield* connectRemote(key, mcp as ConfigMCPV1.Info & { type: "remote" }, roots)
+          : yield* connectLocal(key, mcp as ConfigMCPV1.Info & { type: "local" }, roots)
 
-        if (!mcpClient) {
-          if (status.status !== "connected" && status.status !== "disabled") {
-            yield* Effect.logWarning("server unavailable", { key, type: mcp.type, status: status.status })
-          }
-          return { status } satisfies CreateResult
+      if (!mcpClient) {
+        if (status.status !== "connected" && status.status !== "disabled") {
+          yield* Effect.logWarning("server unavailable", { key, type: mcp.type, status: status.status })
         }
+        return { status } as CreateResult
+      }
 
-        return yield* Effect.gen(function* () {
-          const listed = mcpClient.getServerCapabilities()?.tools ? yield* McpCatalog.defs(mcpClient, mcp.timeout) : []
-          if (!listed) {
-            return yield* Effect.fail(new Error("Failed to get tools"))
-          }
-          return {
-            mcpClient,
-            status,
-            defs: listed,
-            instructions: mcpClient.getInstructions()?.trim(),
-          } satisfies CreateResult
-        }).pipe(
-          Effect.catchCause((cause) =>
-            Effect.tryPromise(() => mcpClient.close()).pipe(Effect.ignore, Effect.andThen(Effect.failCause(cause))),
-          ),
-        )
-      },
-      Effect.map((result): CreateResult => result),
-      Effect.catchCause((cause) => {
-        if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt
-        const error = Cause.squash(cause)
-        return Effect.succeed<CreateResult>({
-          status: { status: "failed", error: error instanceof Error ? error.message : String(error) },
-        })
-      }),
-    )
+      return yield* Effect.gen(function* () {
+        const listed = mcpClient.getServerCapabilities()?.tools ? yield* McpCatalog.defs(mcpClient, mcp.timeout) : []
+        if (!listed) {
+          return yield* Effect.fail(new Error("Failed to get tools"))
+        }
+        return {
+          mcpClient,
+          status,
+          defs: listed,
+          instructions: mcpClient.getInstructions()?.trim(),
+        } satisfies CreateResult
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.tryPromise(() => mcpClient.close()).pipe(Effect.ignore, Effect.andThen(Effect.failCause(cause))),
+        ),
+      )
+    })
     const cfgSvc = yield* Config.Service
 
     const descendants = Effect.fnUntraced(
@@ -489,18 +567,193 @@ const layer = Layer.effect(
       }
     }
 
+    const shutdown = Effect.fnUntraced(function* (client: MCPClient) {
+      const pid = client.transport instanceof StdioClientTransport ? client.transport.pid : null
+      if (typeof pid === "number") {
+        const pids = yield* descendants(pid)
+        for (const dpid of pids) {
+          try {
+            process.kill(dpid, "SIGTERM")
+          } catch {}
+        }
+      }
+      yield* Effect.tryPromise(() => client.close()).pipe(Effect.ignore)
+    })
+
+    // Drops one directory's claim on a shared connection; the last one out closes it.
+    const release = Effect.fnUntraced(function* (entry: PoolEntry, directory: string) {
+      entry.holders.delete(directory)
+      if (entry.holders.size > 0) return
+      if (pool.get(entry.key) === entry) pool.delete(entry.key)
+      yield* shutdown(entry.client)
+    })
+
+    function watchPooled(entry: PoolEntry, bridge: EffectBridge.Shape) {
+      const { client, name } = entry
+
+      client.onclose = () => {
+        if (pool.get(entry.key) !== entry) return
+        pool.delete(entry.key)
+        for (const holder of entry.holders.values()) {
+          if (holder.clients[name] !== client) continue
+          delete holder.clients[name]
+          delete holder.defs[name]
+          delete holder.instructions[name]
+          holder.status[name] = { status: "failed", error: "Connection closed" }
+          holder.bridge.fork(
+            Effect.logWarning("MCP connection closed", { server: name }).pipe(
+              Effect.andThen(events.publish(ToolsChanged, { server: name })),
+              Effect.ignore,
+            ),
+          )
+        }
+        entry.holders.clear()
+      }
+
+      client.setNotificationHandler(LoggingMessageNotificationSchema, (notification) =>
+        bridge.promise(serverLog(name, notification.params)),
+      )
+
+      if (!client.getServerCapabilities()?.tools) return
+      client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
+        if (pool.get(entry.key) !== entry) return
+
+        const listed = await bridge.promise(McpCatalog.defs(client, entry.timeout))
+        if (!listed) return
+        if (pool.get(entry.key) !== entry) return
+
+        entry.defs = listed
+        for (const holder of entry.holders.values()) {
+          if (holder.clients[name] !== client) continue
+          holder.defs[name] = listed
+          holder.bridge.fork(events.publish(ToolsChanged, { server: name }).pipe(Effect.ignore))
+        }
+      })
+    }
+
+    const createPooled = Effect.fnUntraced(function* (s: State, name: string, mcp: ConfigMCPV1.Info, baseDir: string) {
+      const key = poolKey(name, mcp, baseDir)
+      // Undefined when the connection closed between resolving it and claiming it, which
+      // leaves the directory to connect on its own.
+      const adopt = (entry: PoolEntry): CreateResult | undefined => {
+        if (pool.get(entry.key) !== entry) return undefined
+        entry.holders.set(baseDir, s)
+        return {
+          mcpClient: entry.client,
+          status: { status: "connected" },
+          defs: entry.defs,
+          instructions: entry.instructions,
+          pooled: entry,
+        }
+      }
+
+      const existing = pool.get(key)
+      if (existing) return adopt(existing)!
+
+      const inflight = pending.get(key)
+      if (inflight) {
+        const result = yield* Deferred.await(inflight)
+        if (!result.ok) return { status: result.status }
+        const adopted = adopt(result.entry)
+        if (adopted) return adopted
+        return yield* open(name, mcp, baseDir)
+      }
+
+      const deferred = yield* Deferred.make<PooledCreate>()
+      pending.set(key, deferred)
+      const bridge = yield* EffectBridge.make()
+      const opened = yield* open(name, mcp, null).pipe(
+        Effect.map((result): PooledCreate => {
+          if (!result.mcpClient) return { ok: false, status: result.status }
+          const entry: PoolEntry = {
+            key,
+            name,
+            client: result.mcpClient,
+            timeout: mcp.timeout,
+            defs: result.defs ?? [],
+            instructions: result.instructions,
+            holders: new Map([[baseDir, s]]),
+          }
+          pool.set(key, entry)
+          watchPooled(entry, bridge)
+          return { ok: true, entry }
+        }),
+        Effect.catchCause((cause) => {
+          if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt
+          const error = Cause.squash(cause)
+          return Effect.succeed<PooledCreate>({
+            ok: false,
+            status: { status: "failed", error: error instanceof Error ? error.message : String(error) },
+          })
+        }),
+        Effect.tap((result) => Deferred.succeed(deferred, result)),
+        Effect.onInterrupt(() =>
+          Deferred.succeed(deferred, { ok: false, status: { status: "failed", error: "MCP connection interrupted" } }),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (pending.get(key) === deferred) pending.delete(key)
+          }),
+        ),
+      )
+      if (!opened.ok) return { status: opened.status }
+      const adopted = adopt(opened.entry)
+      if (adopted) return adopted
+      return yield* open(name, mcp, baseDir)
+    })
+
+    const create = Effect.fn("MCP.create")(
+      function* (s: State, key: string, mcp: ConfigMCPV1.Info) {
+        if (mcp.enabled === false) {
+          return DISABLED_RESULT
+        }
+
+        const directory = yield* InstanceState.directory
+        if (yield* canPool(key, mcp)) {
+          return yield* createPooled(s, key, mcp, directory)
+        }
+        return yield* open(key, mcp, directory)
+      },
+      Effect.map((result): CreateResult => result),
+      Effect.catchCause((cause) => {
+        if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt
+        const error = Cause.squash(cause)
+        return Effect.succeed<CreateResult>({
+          status: { status: "failed", error: error instanceof Error ? error.message : String(error) },
+        })
+      }),
+    )
+
     const state = yield* InstanceState.make<State>(
       Effect.fn("MCP.state")(function* () {
         const cfg = yield* cfgSvc.get()
         const bridge = yield* EffectBridge.make()
         const config = cfg.mcp ?? {}
+        const directory = yield* InstanceState.directory
         const s: State = {
           config: {},
           status: {},
           clients: {},
           defs: {},
           instructions: {},
+          pooled: {},
+          bridge,
         }
+
+        // Registered before connecting so an interrupted start still releases the connections it
+        // opened; a shared one stays up for its other holders.
+        yield* Effect.addFinalizer(() =>
+          Effect.gen(function* () {
+            const clients = Object.entries(s.clients).flatMap(([name, client]) => (s.pooled[name] ? [] : [client]))
+            const holders = [...pool.values()].filter((entry) => entry.holders.has(directory))
+            s.clients = {}
+            s.defs = {}
+            s.instructions = {}
+            s.pooled = {}
+            yield* Effect.forEach(clients, (client) => shutdown(client), { concurrency: "unbounded" })
+            yield* Effect.forEach(holders, (entry) => release(entry, directory), { discard: true })
+          }),
+        )
 
         yield* Effect.forEach(
           Object.entries(config),
@@ -516,57 +769,37 @@ const layer = Layer.effect(
                 return
               }
 
-              const result = yield* create(key, mcp)
+              const result = yield* create(s, key, mcp)
               s.status[key] = result.status
               if (result.mcpClient) {
                 s.clients[key] = result.mcpClient
                 s.defs[key] = result.defs!
                 if (result.instructions) s.instructions[key] = result.instructions
-                watch(s, key, result.mcpClient, bridge, mcp.timeout)
+                if (result.pooled) {
+                  result.pooled.holders.set(directory, s)
+                  s.pooled[key] = result.pooled
+                } else {
+                  watch(s, key, result.mcpClient, bridge, mcp.timeout)
+                }
               }
             }),
           { concurrency: "unbounded" },
-        )
-
-        yield* Effect.addFinalizer(() =>
-          Effect.gen(function* () {
-            const clients = Object.values(s.clients)
-            s.clients = {}
-            s.defs = {}
-            s.instructions = {}
-            yield* Effect.forEach(
-              clients,
-              (client) =>
-                Effect.gen(function* () {
-                  const pid = client.transport instanceof StdioClientTransport ? client.transport.pid : null
-                  if (typeof pid === "number") {
-                    const pids = yield* descendants(pid)
-                    for (const dpid of pids) {
-                      try {
-                        process.kill(dpid, "SIGTERM")
-                      } catch {}
-                    }
-                  }
-                  yield* Effect.tryPromise(() => client.close()).pipe(Effect.ignore)
-                }),
-              { concurrency: "unbounded" },
-            )
-            pendingOAuthTransports.clear()
-          }),
         )
 
         return s
       }),
     )
 
-    function closeClient(s: State, name: string) {
+    const closeClient = Effect.fnUntraced(function* (s: State, name: string) {
+      const entry = s.pooled[name]
       const client = s.clients[name]
+      delete s.pooled[name]
       delete s.clients[name]
       delete s.defs[name]
       delete s.instructions[name]
-      if (!client) return Effect.void
-      return Effect.tryPromise(() => client.close()).pipe(Effect.ignore)
-    }
+      if (entry) yield* release(entry, yield* InstanceState.directory)
+      else if (client) yield* shutdown(client)
+    })
 
     const storeClient = Effect.fnUntraced(function* (
       s: State,
@@ -575,16 +808,26 @@ const layer = Layer.effect(
       listed: MCPToolDef[],
       instructions: string | undefined,
       timeout?: number,
+      pooled?: PoolEntry,
     ) {
       const bridge = yield* EffectBridge.make()
+      const directory = yield* InstanceState.directory
       const previous = s.clients[name]
+      const previousPooled = s.pooled[name]
       s.status[name] = { status: "connected" }
       s.clients[name] = client
       s.defs[name] = listed
       if (instructions) s.instructions[name] = instructions
       else delete s.instructions[name]
-      watch(s, name, client, bridge, timeout)
-      if (previous) yield* Effect.tryPromise(() => previous.close()).pipe(Effect.ignore)
+      if (pooled) {
+        s.pooled[name] = pooled
+        pooled.holders.set(directory, s)
+      } else {
+        delete s.pooled[name]
+        watch(s, name, client, bridge, timeout)
+      }
+      if (previousPooled && previousPooled !== pooled) yield* release(previousPooled, directory)
+      else if (!previousPooled && previous && previous !== client) yield* shutdown(previous)
       return s.status[name]
     })
 
@@ -626,16 +869,23 @@ const layer = Layer.effect(
 
     const createAndStore = Effect.fn("MCP.createAndStore")(function* (name: string, mcp: ConfigMCPV1.Info) {
       const s = yield* InstanceState.get(state)
-      const result = yield* create(name, mcp)
+      const result = yield* create(s, name, mcp)
 
       s.status[name] = result.status
       if (!result.mcpClient) {
         yield* closeClient(s, name)
-        delete s.clients[name]
         return result.status
       }
 
-      return yield* storeClient(s, name, result.mcpClient, result.defs!, result.instructions, mcp.timeout)
+      return yield* storeClient(
+        s,
+        name,
+        result.mcpClient,
+        result.defs!,
+        result.instructions,
+        mcp.timeout,
+        result.pooled,
+      )
     })
 
     const add = Effect.fn("MCP.add")(function* (name: string, mcp: ConfigMCPV1.Info) {
@@ -654,7 +904,6 @@ const layer = Layer.effect(
       yield* requireMcpConfig(name)
       const s = yield* InstanceState.get(state)
       yield* closeClient(s, name)
-      delete s.clients[name]
       s.status[name] = { status: "disabled" }
     })
 
