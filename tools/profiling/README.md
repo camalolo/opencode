@@ -23,7 +23,12 @@ All accept a `BASE` env override (`export BASE=http://127.0.0.1:4096`).
   `cpu_ms` from the server's `/proc/<pid>/stat`, `wall_ms`, SSE
   `message.part.delta` frame count, persisted text length + exact-text check.
   `./run.sh <label>` (repo root) · env `MOCK_CHUNKS`, `MOCK_DELAY_MS`,
-  `SRV_PORT`, `MOCK_PORT`, `BENCH_DIR`.
+  `SRV_PORT`, `MOCK_PORT`, `BENCH_DIR`, `SEED_MESSAGES`, `SETTLE_S`.
+  `SEED_MESSAGES=N` pre-seeds each prompt's session with N synthetic messages
+  (via **seed-session.ts**, written straight into the isolated db) so
+  O(history) paths like history loads and diff summaries are exercised; pair it
+  with `SETTLE_S=1.5` so forked turn-end work lands before `cpu_ms` is read
+  (without a settle, `cpu_ms` stops at the response and misses the fork).
   Use min/median of tags `a/b/c`, not `warmup`: the first prompt after boot
   pays cold JIT/instance cost and is high-variance; the shared box also
   fluctuates, so compare the minimum across a couple of runs. It unsets

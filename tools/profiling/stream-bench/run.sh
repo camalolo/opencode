@@ -3,7 +3,8 @@
 # own port, no channel db, against the mock streaming LLM (mock-llm.ts).
 # Prints one JSON line per prompt: cpu_ms (server /proc stat), wall_ms,
 # SSE message.part.delta frame count, persisted text length/equality.
-# Usage: ./run.sh <label>   env: MOCK_CHUNKS, MOCK_DELAY_MS, SRV_PORT, MOCK_PORT, BENCH_DIR, BENCH_OTLP
+# Usage: ./run.sh <label>   env: MOCK_CHUNKS, MOCK_DELAY_MS, SRV_PORT, MOCK_PORT, BENCH_DIR, BENCH_OTLP,
+#                               SEED_MESSAGES (pre-seed the session with N messages), SETTLE_S
 set -euo pipefail
 label="${1:-run}"
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -98,6 +99,11 @@ except Exception:
     tail -20 "$dir/server.log"
     exit 1
   }
+  # SEED_MESSAGES exercises O(history) paths with a long session; the messages
+  # are written straight into the isolated db (the session already exists).
+  if [ -n "${SEED_MESSAGES:-}" ]; then
+    bun "$script_dir/seed-session.ts" "$dir/data/opencode/opencode.db" "$sid" "$SEED_MESSAGES"
+  fi
   curl -sN -H "x-opencode-directory: $dir/work" "http://127.0.0.1:$srv_port/event" >"$dir/sse-$tag.txt" &
   ssepid=$!
   sleep 0.4
@@ -108,6 +114,9 @@ except Exception:
     -d '{"agent":"build","model":{"providerID":"test","modelID":"test-model"},"parts":[{"type":"text","text":"stream test"}]}' \
     >"$dir/resp-$tag.json"
   t1=$(date +%s%N)
+  # Forked turn-end work (e.g. diff summaries) lands after the response; settle
+  # first so cpu_ms includes it instead of racing the fork.
+  sleep "${SETTLE_S:-0}"
   after=$(cpu_ticks)
   sleep 0.4
   kill "$ssepid" 2>/dev/null || true
