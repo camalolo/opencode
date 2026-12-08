@@ -194,6 +194,32 @@ function createCompactionMarker(sessionID: SessionID) {
   )
 }
 
+function createToolPart(input: {
+  sessionID: SessionID
+  messageID: MessageID
+  tool?: string
+  output?: string
+}) {
+  return SessionNs.Service.use((ssn) =>
+    ssn.updatePart({
+      id: PartID.ascending(),
+      messageID: input.messageID,
+      sessionID: input.sessionID,
+      type: "tool",
+      callID: crypto.randomUUID(),
+      tool: input.tool ?? "bash",
+      state: {
+        status: "completed",
+        input: {},
+        output: input.output ?? "x".repeat(200_000),
+        title: "done",
+        metadata: {},
+        time: { start: Date.now(), end: Date.now() },
+      },
+    }),
+  )
+}
+
 function fake(
   input: Parameters<SessionProcessorModule.SessionProcessor.Interface["create"]>[0],
   result: "continue" | "compact",
@@ -701,22 +727,7 @@ describe("session.compaction.prune", () => {
             finish: "end_turn",
           }
           yield* ssn.updateMessage(b)
-          yield* ssn.updatePart({
-            id: PartID.ascending(),
-            messageID: b.id,
-            sessionID: info.id,
-            type: "tool",
-            callID: crypto.randomUUID(),
-            tool: "bash",
-            state: {
-              status: "completed",
-              input: {},
-              output: "x".repeat(200_000),
-              title: "done",
-              metadata: {},
-              time: { start: Date.now(), end: Date.now() },
-            },
-          })
+          yield* createToolPart({ sessionID: info.id, messageID: b.id })
           for (const text of ["second", "third"]) {
             const msg = yield* ssn.updateMessage({
               id: MessageID.ascending(),
@@ -797,22 +808,7 @@ describe("session.compaction.prune", () => {
           finish: "end_turn",
         }
         yield* ssn.updateMessage(b)
-        yield* ssn.updatePart({
-          id: PartID.ascending(),
-          messageID: b.id,
-          sessionID: info.id,
-          type: "tool",
-          callID: crypto.randomUUID(),
-          tool: "skill",
-          state: {
-            status: "completed",
-            input: {},
-            output: "x".repeat(200_000),
-            title: "done",
-            metadata: {},
-            time: { start: Date.now(), end: Date.now() },
-          },
-        })
+        yield* createToolPart({ sessionID: info.id, messageID: b.id, tool: "skill" })
         for (const text of ["second", "third"]) {
           const msg = yield* ssn.updateMessage({
             id: MessageID.ascending(),
@@ -839,6 +835,97 @@ describe("session.compaction.prune", () => {
         if (part?.type === "tool" && part.state.status === "completed") {
           expect(part.state.time.compacted).toBeUndefined()
         }
+      }),
+    ),
+  )
+
+  it.live(
+    "stops at the summary boundary across pages",
+    provideTmpdirInstance(
+      (dir) =>
+        Effect.gen(function* () {
+          const compact = yield* SessionCompaction.Service
+          const ssn = yield* SessionNs.Service
+          const info = yield* ssn.create({})
+
+          const first = yield* createUserMessage(info.id, "first")
+          const old = yield* createAssistantMessage(info.id, first.id, dir)
+          yield* createToolPart({ sessionID: info.id, messageID: old.id })
+          yield* createSummaryAssistantMessage(info.id, first.id, dir, "## Objective\n- summary")
+          // More than one page of filler: the backward walk has to cross pages.
+          for (let i = 0; i < 55; i++) yield* createUserMessage(info.id, `filler ${i}`)
+          const previous = yield* createUserMessage(info.id, "previous")
+          const recent = yield* createAssistantMessage(info.id, previous.id, dir)
+          yield* createToolPart({ sessionID: info.id, messageID: recent.id })
+          yield* createUserMessage(info.id, "middle")
+          yield* createUserMessage(info.id, "latest")
+
+          yield* compact.prune({ sessionID: info.id })
+
+          const tools = (yield* ssn.messages({ sessionID: info.id }))
+            .flatMap((msg) => msg.parts)
+            .filter((part): part is SessionV1.ToolPart => part.type === "tool")
+          const byMessage = new Map(tools.map((part) => [part.messageID, part]))
+          const newer = byMessage.get(recent.id)
+          const older = byMessage.get(old.id)
+          expect(newer?.state.status).toBe("completed")
+          expect(older?.state.status).toBe("completed")
+          if (newer?.state.status === "completed") expect(newer.state.time.compacted).toBeNumber()
+          // The summary breaks the walk: tool output older than it is untouched.
+          if (older?.state.status === "completed") expect(older.state.time.compacted).toBeUndefined()
+        }),
+      {
+        config: {
+          compaction: { prune: true },
+        },
+      },
+    ),
+  )
+
+  it.live(
+    "keeps markers stable when run twice",
+    provideTmpdirInstance(
+      (dir) =>
+        Effect.gen(function* () {
+          const compact = yield* SessionCompaction.Service
+          const ssn = yield* SessionNs.Service
+          const info = yield* ssn.create({})
+          const first = yield* createUserMessage(info.id, "first")
+          const reply = yield* createAssistantMessage(info.id, first.id, dir)
+          yield* createToolPart({ sessionID: info.id, messageID: reply.id })
+          yield* createUserMessage(info.id, "second")
+          yield* createUserMessage(info.id, "third")
+
+          yield* compact.prune({ sessionID: info.id })
+          const marked = (yield* ssn.messages({ sessionID: info.id }))
+            .flatMap((msg) => msg.parts)
+            .find((part): part is SessionV1.ToolPart => part.type === "tool")
+          expect(marked?.state.status).toBe("completed")
+          if (marked?.state.status === "completed") expect(marked.state.time.compacted).toBeNumber()
+
+          // The second walk stops at that marker instead of scanning the session.
+          yield* compact.prune({ sessionID: info.id })
+          const again = (yield* ssn.messages({ sessionID: info.id }))
+            .flatMap((msg) => msg.parts)
+            .find((part): part is SessionV1.ToolPart => part.type === "tool")
+          if (again?.state.status === "completed" && marked?.state.status === "completed") {
+            expect(again.state.time.compacted).toBe(marked.state.time.compacted)
+          }
+        }),
+      {
+        config: {
+          compaction: { prune: true },
+        },
+      },
+    ),
+  )
+
+  it.live(
+    "returns quietly for an unknown session",
+    provideTmpdirInstance(() =>
+      Effect.gen(function* () {
+        const compact = yield* SessionCompaction.Service
+        yield* compact.prune({ sessionID: SessionID.make("ses_unknown") })
       }),
     ),
   )

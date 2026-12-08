@@ -311,33 +311,57 @@ const layer = Layer.effect(
       if (cfg.compaction?.prune === false) return
       yield* Effect.logInfo("pruning")
 
-      const msgs = yield* session
-        .messages({ sessionID: input.sessionID })
-        .pipe(Effect.catchIf(NotFoundError.isInstance, () => Effect.succeed(undefined)))
-      if (!msgs) return
-
       let total = 0
       let pruned = 0
       const toPrune: SessionV1.ToolPart[] = []
       let turns = 0
+      let before: string | undefined
 
-      loop: for (let msgIndex = msgs.length - 1; msgIndex >= 0; msgIndex--) {
-        const msg = msgs[msgIndex]
-        if (msg.info.role === "user") turns++
-        if (turns < 2) continue
-        if (msg.info.role === "assistant" && msg.info.summary) break loop
-        for (let partIndex = msg.parts.length - 1; partIndex >= 0; partIndex--) {
-          const part = msg.parts[partIndex]
-          if (part.type !== "tool") continue
-          if (part.state.status !== "completed") continue
-          if (PRUNE_PROTECTED_TOOLS.includes(part.tool)) continue
-          if (part.state.time.compacted) break loop
-          const estimate = Token.estimate(part.state.output)
-          total += estimate
-          if (total <= PRUNE_PROTECT) continue
-          pruned += estimate
-          toPrune.push(part)
+      // Page backwards and stop at the same boundary the whole-history walk
+      // used (compacted part or summary), so a run after a prune that wrote
+      // markers reads a tail page instead of the entire session.
+      while (true) {
+        const page = yield* MessageV2.page({ sessionID: input.sessionID, limit: 50, before }).pipe(
+          Effect.provideService(Database.Service, database),
+          Effect.catchIf(
+            (error): error is NotFoundError => NotFoundError.isInstance(error),
+            () => Effect.succeed(undefined),
+          ),
+        )
+        if (!page) return
+        if (page.items.length === 0) break
+
+        let done = false
+        for (let msgIndex = page.items.length - 1; msgIndex >= 0; msgIndex--) {
+          const msg = page.items[msgIndex]
+          if (!msg) continue
+          if (msg.info.role === "user") turns++
+          if (turns < 2) continue
+          if (msg.info.role === "assistant" && msg.info.summary) {
+            done = true
+            break
+          }
+          for (let partIndex = msg.parts.length - 1; partIndex >= 0; partIndex--) {
+            const part = msg.parts[partIndex]
+            if (!part) continue
+            if (part.type !== "tool") continue
+            if (part.state.status !== "completed") continue
+            if (PRUNE_PROTECTED_TOOLS.includes(part.tool)) continue
+            if (part.state.time.compacted) {
+              done = true
+              break
+            }
+            const estimate = Token.estimate(part.state.output)
+            total += estimate
+            if (total <= PRUNE_PROTECT) continue
+            pruned += estimate
+            toPrune.push(part)
+          }
+          if (done) break
         }
+        if (done) break
+        if (!page.more || !page.cursor) break
+        before = page.cursor
       }
 
       yield* Effect.logInfo("found", { pruned, total })
