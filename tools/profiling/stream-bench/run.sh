@@ -4,7 +4,8 @@
 # Prints one JSON line per prompt: cpu_ms (server /proc stat), wall_ms,
 # SSE message.part.delta frame count, persisted text length/equality.
 # Usage: ./run.sh <label>   env: MOCK_CHUNKS, MOCK_DELAY_MS, SRV_PORT, MOCK_PORT, BENCH_DIR, BENCH_OTLP,
-#                               SEED_MESSAGES (pre-seed the session with N messages), SETTLE_S
+#                               SEED_MESSAGES (pre-seed the session with N messages), SEED_TOOL_EVERY,
+#                               SEED_TOOL_CHARS, SAME_SESSION (1 = one seeded session for all prompts), SETTLE_S
 set -euo pipefail
 label="${1:-run}"
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -81,8 +82,8 @@ curl -sf "http://127.0.0.1:$srv_port/global/health" >/dev/null || {
 
 cpu_ticks() { awk '{print $14+$15}' "/proc/$srvpid/stat"; }
 
-run_one() {
-  local tag=$1 sid before after t0 t1 ssepid deltas _
+create_session() {
+  local sid _ 
   for _ in $(seq 1 10); do
     sid=$(curl -s -H "x-opencode-directory: $dir/work" -H "content-type: application/json" \
       -X POST "http://127.0.0.1:$srv_port/session" -d '{}' |
@@ -91,18 +92,39 @@ try:
     print(json.load(sys.stdin)["id"])
 except Exception:
     print("")') || true
-    [ -n "${sid:-}" ] && break
+    [ -n "${sid:-}" ] && {
+      echo "$sid"
+      return 0
+    }
     sleep 2
   done
-  [ -n "${sid:-}" ] || {
-    echo "session create failed"
-    tail -20 "$dir/server.log"
-    exit 1
-  }
-  # SEED_MESSAGES exercises O(history) paths with a long session; the messages
-  # are written straight into the isolated db (the session already exists).
-  if [ -n "${SEED_MESSAGES:-}" ]; then
-    bun "$script_dir/seed-session.ts" "$dir/data/opencode/opencode.db" "$sid" "$SEED_MESSAGES"
+  echo "session create failed" >&2
+  tail -20 "$dir/server.log" >&2
+  return 1
+}
+
+# SEED_MESSAGES exercises O(history) paths with a long session; the messages
+# are written straight into the isolated db (the session already exists).
+seed_session() {
+  [ -n "${SEED_MESSAGES:-}" ] || return 0
+  bun "$script_dir/seed-session.ts" "$dir/data/opencode/opencode.db" "$1" "$SEED_MESSAGES"
+}
+
+# SAME_SESSION keeps one seeded session for every prompt, so work that only
+# pays off on the second run (e.g. prune markers) is measured on a/b/c.
+shared_sid=""
+if [ "${SAME_SESSION:-}" = "1" ]; then
+  shared_sid=$(create_session) || exit 1
+  seed_session "$shared_sid"
+fi
+
+run_one() {
+  local tag=$1 sid before after t0 t1 ssepid deltas _
+  if [ -n "$shared_sid" ]; then
+    sid=$shared_sid
+  else
+    sid=$(create_session) || exit 1
+    seed_session "$sid"
   fi
   curl -sN -H "x-opencode-directory: $dir/work" "http://127.0.0.1:$srv_port/event" >"$dir/sse-$tag.txt" &
   ssepid=$!

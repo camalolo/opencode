@@ -11,6 +11,8 @@ if (!file || !sessionID || !countRaw) {
 }
 
 const count = Number(countRaw)
+const toolEvery = Number(process.env.SEED_TOOL_EVERY ?? 0)
+const toolChars = Number(process.env.SEED_TOOL_CHARS ?? 4000)
 const db = new Database(file)
 db.run("PRAGMA busy_timeout = 5000")
 const message = db.prepare("INSERT INTO message (id, session_id, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?)")
@@ -46,6 +48,31 @@ db.transaction(() => {
       time,
       JSON.stringify({ type: "step-start" }),
     )
+    // Completed tool parts give prune real output to mark (and to stop at on
+    // the next run). Tool parts on user messages are ignored by prompt
+    // conversion, so they cannot disturb the bench's stream.
+    if (toolEvery > 0 && i % toolEvery === 0) {
+      part.run(
+        `prt_${sessionID}_seed_${suffix}_tool`,
+        id,
+        sessionID,
+        time,
+        time,
+        JSON.stringify({
+          type: "tool",
+          callID: `call_${sessionID}_seed_${suffix}`,
+          tool: "bash",
+          state: {
+            status: "completed",
+            input: {},
+            output: "x".repeat(toolChars),
+            title: "seeded",
+            metadata: {},
+            time: { start: time, end: time },
+          },
+        }),
+      )
+    }
   }
 })()
 
