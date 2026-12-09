@@ -66,15 +66,16 @@ All accept a `BASE` env override (`export BASE=http://127.0.0.1:4096`).
 
 ## CPU profiles (Bun)
 
-Always-on sampler (server, opt-in):
+Price-vs-value sampler (server, fleet-default on):
 
 - Set `OPENCODE_CPU_PROFILE_DIR` in the server environment and `opencode serve`
-  samples JavaScriptCore at 1ms and writes one window file every 15 minutes
-  (**on-demand only**: the 1ms native sampling thread costs ~2-2.5% CPU
-  continuously and is invisible to its own profiles — a bare Bun process
-  sleeping burns 0.1% without it and 2% with it. The fleet drop-ins keep the
-  env commented out; uncomment + deploy for a profiling session, then
-  re-comment. Spans/OTLP are the always-on, cheap alternative.)
+  samples JavaScriptCore and writes one window file every 15 minutes. The
+  cadence follows `Idle.quiet()`: 1ms while sessions work, two samples/second
+  once nothing happened for 2 minutes — the fixed 1ms cadence costs ~2-2.5%
+  CPU even on a sleeping process (JSC samples on a native thread whose CPU is
+  invisible to its own profiles), while the idle cadence costs ~0.1%.
+  Retuning drops undrained samples, so each window reports a single
+  `intervalMs`; the report weights samples by it.
   (`OPENCODE_CPU_PROFILE_WINDOW_S`, default 900). Files rotate themselves
   (`OPENCODE_CPU_PROFILE_KEEP_DAYS` default 14, `OPENCODE_CPU_PROFILE_MAX_MB`
   default 256). Each file holds self/inclusive sample counts per function plus

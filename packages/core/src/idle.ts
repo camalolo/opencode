@@ -63,6 +63,18 @@ export const idle = () => {
 }
 
 /**
+ * True when no session is executing and no real work happened for the short
+ * grace, regardless of attached clients. Unlike `idle()`, a parked UI or SSE
+ * stream does not pin the fast pace, so this is the signal for work that must
+ * run at full speed only while something is actually happening (CPU sampling).
+ */
+export const quiet = () => {
+  if (Flag.OPENCODE_IDLE_DISABLE) return false
+  if (state.drains > 0) return false
+  return Date.now() - state.lastActivity >= (Flag.OPENCODE_IDLE_AFTER_MS ?? 120_000)
+}
+
+/**
  * Extra sleep for a background loop whose fast cadence is `fast` (its
  * normal-tick sleep stays in the loop). No-op unless the process is idle;
  * while idle it sleeps up to the pace duration minus `fast`, in slices,

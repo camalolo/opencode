@@ -43,6 +43,12 @@ describe("cpu profile", () => {
     ])
   })
 
+  it("samples at full rate while work happens and near-idle otherwise", () => {
+    expect(CpuProfile.cadence(false)).toBe(0.001)
+    expect(CpuProfile.cadence(true)).toBe(0.5)
+    expect(CpuProfile.payload(CpuProfile.empty(1000, CpuProfile.cadence(true))).intervalMs).toBe(500)
+  })
+
   it("keeps window boundaries on schedule so a window equal to the drain interval still repeats", () => {
     expect(CpuProfile.schedule(1000, 900, 999)).toBeUndefined()
     expect(CpuProfile.schedule(1000, 900, 1000)).toBe(1900)

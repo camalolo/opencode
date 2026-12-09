@@ -1,10 +1,11 @@
 export * as CpuProfile from "./cpu-profile"
 
+import { Idle } from "@opencode-ai/core/idle"
 import { mkdir, readdir, rename, stat, unlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 /**
- * Always-on CPU sampling for the server process.
+ * Adaptive CPU sampling for the server process.
  *
  * Bun's inspector has no Profiler domain and `--cpu-prof` only flushes on a
  * clean process exit, so a long-lived server cannot use either for periodic
@@ -13,22 +14,38 @@ import { join } from "node:path"
  * returns every sample collected since the previous call and keeps sampling,
  * which is exactly what a rotating profiler needs.
  *
+ * The sampler is not free: at 1ms it burns ~2% of a core even while the
+ * process sleeps, on a native sampling thread that never appears in its own
+ * profiles. Re-calling `startSamplingProfiler()` retunes the cadence (in
+ * place, dropping undrained samples), so the profiler follows `Idle.quiet()`:
+ * full 1ms cadence while a session runs, one sample every IDLE_INTERVAL_S
+ * (a parked process costs ~0.1%) once nothing has happened for the short
+ * grace. Each window keeps a single cadence; a retune flushes the current
+ * bucket first.
+ *
  * Enabled only when OPENCODE_CPU_PROFILE_DIR is set. Each window is written as
  * one JSON file with self/total sample counts per function and the hottest
  * whole stacks; tools/profiling/cpu-report.mjs aggregates them.
  */
 
-const DRAIN_MS = 60_000
+const DRAIN_MS = 15_000
 /** The first file covers only this long so a boot profile appears quickly. */
 const FIRST_WINDOW_MS = 60_000
 const DEFAULT_WINDOW_MS = 15 * 60_000
 const DEFAULT_KEEP_DAYS = 14
 const DEFAULT_MAX_BYTES = 256 * 1024 * 1024
 
+/** Seconds between samples while the process is quiet (2 samples/second). */
+const IDLE_INTERVAL_S = 0.5
+/** Seconds between samples while sessions are working. */
+const ACTIVE_INTERVAL_S = 0.001
+
 const UNKNOWN_LINE = 4294967295
 
 // Bun 1.4's runtime exposes the sampler but bun-types has not caught up yet.
 declare module "bun:jsc" {
+  /** Re-calling retunes the cadence in place and drops undrained samples. */
+  function startSamplingProfiler(directory?: string, sampleInterval?: number): void
   function samplingProfilerStackTraces(): Snapshot
 }
 
@@ -76,8 +93,13 @@ export interface Payload {
   stacks: { stack: string; samples: number }[]
 }
 
-export function empty(from: number): Bucket {
-  return { from, to: from, samples: 0, interval: 0.001, functions: new Map(), stacks: new Map() }
+export function empty(from: number, interval = ACTIVE_INTERVAL_S): Bucket {
+  return { from, to: from, samples: 0, interval, functions: new Map(), stacks: new Map() }
+}
+
+/** Sampler cadence in seconds per sample for the given process state. */
+export function cadence(quiet: boolean) {
+  return quiet ? IDLE_INTERVAL_S : ACTIVE_INTERVAL_S
 }
 
 function key(frame: Frame) {
@@ -234,12 +256,13 @@ async function run(directory: string, windowMs: number, options: { keepDays: num
   // Bun-only API: importing it lazily keeps this module safe to load anywhere.
   const jsc = await import("bun:jsc")
   await mkdir(directory, { recursive: true })
-  jsc.startSamplingProfiler()
+  let interval = cadence(false)
+  jsc.startSamplingProfiler(undefined, Math.round(interval * 1_000_000))
   console.log(
-    `[cpu-profile] sampling to ${directory} (window ${windowMs / 1000}s, keep ${options.keepDays}d, max ${Math.round(options.maxBytes / 1024 / 1024)}MB)`,
+    `[cpu-profile] sampling to ${directory} (window ${windowMs / 1000}s, keep ${options.keepDays}d, max ${Math.round(options.maxBytes / 1024 / 1024)}MB, idle cadence ${IDLE_INTERVAL_S}s)`,
   )
 
-  let bucket = empty(Date.now())
+  let bucket = empty(Date.now(), interval)
   let next = bucket.from + Math.min(FIRST_WINDOW_MS, windowMs)
   let busy = false
   const timer = setInterval(() => {
@@ -248,11 +271,20 @@ async function run(directory: string, windowMs: number, options: { keepDays: num
     void (async () => {
       try {
         aggregate(bucket, jsc.samplingProfilerStackTraces())
+        const want = cadence(Idle.quiet())
+        if (want !== interval) {
+          // Retuning drops undrained samples, so flush what the old cadence
+          // collected; a window then reports a single interval.
+          if (bucket.samples > 0) await write(directory, bucket, options)
+          bucket = empty(Date.now(), want)
+          jsc.startSamplingProfiler(undefined, Math.round(want * 1_000_000))
+          interval = want
+        }
         const boundary = schedule(next, windowMs, Date.now())
         if (boundary === undefined) return
         await write(directory, bucket, options)
         next = boundary
-        bucket = empty(Date.now())
+        bucket = empty(Date.now(), interval)
       } catch (error) {
         console.warn("[cpu-profile] drain failed:", error instanceof Error ? error.message : error)
       } finally {
