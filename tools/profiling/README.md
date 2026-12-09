@@ -70,10 +70,11 @@ Price-vs-value sampler (server, fleet-default on):
 
 - Set `OPENCODE_CPU_PROFILE_DIR` in the server environment and `opencode serve`
   samples JavaScriptCore and writes one window file every 15 minutes. The
-  cadence follows `Idle.quiet()`: 1ms while sessions work, two samples/second
-  once nothing happened for 2 minutes — the fixed 1ms cadence costs ~2-2.5%
+  cadence follows `Idle.quiet()`: 1ms while sessions work, one sample every
+  5s once nothing happened for 2 minutes — the fixed 1ms cadence costs ~2-2.5%
   CPU even on a sleeping process (JSC samples on a native thread whose CPU is
-  invisible to its own profiles), while the idle cadence costs ~0.1%.
+  invisible to its own profiles), and 500ms still cost 1.6% on home because
+  each sample of a deep server stack takes ~10-20ms, while 5s costs ~0.1%.
   Retuning drops undrained samples, so each window reports a single
   `intervalMs`; the report weights samples by it.
   (`OPENCODE_CPU_PROFILE_WINDOW_S`, default 900). Files rotate themselves

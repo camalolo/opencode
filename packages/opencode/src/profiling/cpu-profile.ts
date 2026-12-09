@@ -14,14 +14,15 @@ import { join } from "node:path"
  * returns every sample collected since the previous call and keeps sampling,
  * which is exactly what a rotating profiler needs.
  *
- * The sampler is not free: at 1ms it burns ~2% of a core even while the
- * process sleeps, on a native sampling thread that never appears in its own
- * profiles. Re-calling `startSamplingProfiler()` retunes the cadence (in
- * place, dropping undrained samples), so the profiler follows `Idle.quiet()`:
- * full 1ms cadence while a session runs, one sample every IDLE_INTERVAL_S
- * (a parked process costs ~0.1%) once nothing has happened for the short
- * grace. Each window keeps a single cadence; a retune flushes the current
- * bucket first.
+ * The sampler is not free: on a native sampling thread that never appears in
+ * its own profiles, 1ms costs ~2% of a core, and even 500ms cost 1.6% on
+ * home — each sample that lands on running JS walks a deep server stack
+ * (~10-20ms on these cores), so cost tracks attempts, not wakeups. Re-calling
+ * `startSamplingProfiler()` retunes the cadence in place (dropping undrained
+ * samples), so the profiler follows `Idle.quiet()`: full 1ms cadence while a
+ * session runs, one sample every IDLE_INTERVAL_S (~0.1%) once nothing has
+ * happened for the short grace. Each window keeps a single cadence; a retune
+ * flushes the current bucket first.
  *
  * Enabled only when OPENCODE_CPU_PROFILE_DIR is set. Each window is written as
  * one JSON file with self/total sample counts per function and the hottest
@@ -35,8 +36,8 @@ const DEFAULT_WINDOW_MS = 15 * 60_000
 const DEFAULT_KEEP_DAYS = 14
 const DEFAULT_MAX_BYTES = 256 * 1024 * 1024
 
-/** Seconds between samples while the process is quiet (2 samples/second). */
-const IDLE_INTERVAL_S = 0.5
+/** Seconds between samples while the process is quiet (one sample every 5s). */
+const IDLE_INTERVAL_S = 5
 /** Seconds between samples while sessions are working. */
 const ACTIVE_INTERVAL_S = 0.001
 
