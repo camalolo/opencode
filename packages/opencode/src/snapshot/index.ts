@@ -103,6 +103,11 @@ const ensureDirtySweeper = () => {
 // every step-finish while most per-file pairs repeat between consecutive steps.
 const patchCache = new Map<string, FileDiff>()
 const PATCH_CACHE_LIMIT = 4096
+// jsdiff's edit script grows with content size times the number of changed
+// lines (135k chars fully rewritten took 0.5s, 1.1M chars took 45s, the worst
+// observed step-finish). Oversized pairs skip the hunks and keep the numstat
+// counts; the UI loads patch text lazily when `patch` has no hunks.
+const PATCH_MAX_CHARS = 128_000
 const zero = "0".repeat(40)
 const isZero = (sha: string) => sha === zero
 const cacheKey = (row: { file: string; before: string; after: string }) => `${row.file}\0${row.before}\0${row.after}`
@@ -1195,7 +1200,8 @@ const layer: Layer.Layer<Service, never, FSUtil.Service | AppProcess.Service | C
               }
               const diff: FileDiff = {
                 file: row.file,
-                patch: row.binary ? "" : patch(row.file, before, after),
+                patch:
+                  row.binary || before.length + after.length > PATCH_MAX_CHARS ? "" : patch(row.file, before, after),
                 additions: row.additions,
                 deletions: row.deletions,
                 status: row.status,

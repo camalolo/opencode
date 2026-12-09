@@ -1102,6 +1102,28 @@ it.instance(
 )
 
 it.instance(
+  "diffFull skips hunks for oversized files but keeps counts",
+  withTrackedSnapshot(({ tmp, snapshot }) =>
+    Effect.gen(function* () {
+      const lines = (suffix: string) => Array.from({ length: 20_000 }, (_, i) => `record ${i} ${suffix}`).join("\n")
+      yield* write(`${tmp.path}/history.json`, lines("before"))
+      const mid = yield* snapshot.track()
+      expect(mid).toBeTruthy()
+      yield* write(`${tmp.path}/history.json`, lines("after"))
+      const after = yield* snapshot.track()
+      expect(after).toBeTruthy()
+      const diffs = yield* snapshot.diffFull(mid!, after!)
+      expect(diffs.length).toBe(1)
+      expect(diffs[0].file).toBe("history.json")
+      expect(diffs[0].patch).toBe("")
+      expect(diffs[0].additions).toBe(20_000)
+      expect(diffs[0].deletions).toBe(20_000)
+    }),
+  ),
+  { git: true },
+)
+
+it.instance(
   "diffFull with addition and deletion",
   withTrackedSnapshot(({ tmp, snapshot, before }) =>
     Effect.gen(function* () {
