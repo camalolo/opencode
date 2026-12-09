@@ -21,6 +21,10 @@ export const Browser = Schema.Struct({
         description:
           "Daemon port passed as --port; must match the port set in the Browser MCP extension (default: the daemon's 9010-9012 range)",
       }),
+      autoInstall: Schema.optional(Schema.Boolean).annotate({
+        description:
+          "Install the Browser MCP extension into Chrome through its ExtensionInstallForcelist policy when it is missing (default: true). Chrome still needs one Allow click in the extension popup per computer",
+      }),
     }),
   ).annotate({
     description: "Browser MCP settings, used when engine is 'browsermcp'",

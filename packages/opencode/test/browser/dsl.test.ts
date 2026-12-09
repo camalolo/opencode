@@ -11,7 +11,8 @@ describe("browser dsl formatting", () => {
 
   test("selects matches with the nth selector chain", () => {
     expect(BrowserDsl.target("#item")).toBe('"#item"')
-    expect(BrowserDsl.target("#item", 0)).toBe('"#item"')
+    expect(BrowserDsl.target("#item", null)).toBe('"#item"')
+    expect(BrowserDsl.target("#item", 0)).toBe('"#item >> nth=0"')
     expect(BrowserDsl.target("#item", 2)).toBe('"#item >> nth=2"')
   })
 
@@ -40,6 +41,15 @@ describe("browser dsl output parsing", () => {
     expect(BrowserDsl.summarize(steps)).toBe(
       ["Hello Browser", "2 new console errors: boom", "→ https://example.com/next"].join("\n"),
     )
+  })
+
+  test("drops console noise from the page's own sandboxed frames", () => {
+    const noisy = [
+      "✓ wait 800 — 21 new console errors: Blocked script execution in 'about:blank' because document's frame is sandboxed",
+      "✓ get title",
+      "Hello",
+    ].join("\n")
+    expect(BrowserDsl.summarize(noisy)).toBe("Hello")
   })
 
   test("json parses the printed eval result", () => {

@@ -8,6 +8,7 @@ import { homedir } from "node:os"
 import { isAbsolute, join, resolve } from "node:path"
 import { BrowserDsl } from "./dsl"
 import { BrowserEngine } from "./engine"
+import { BrowserExtension } from "./extension"
 import { BrowserDownloads } from "./downloads"
 import { BrowserScripts } from "./scripts"
 
@@ -27,6 +28,7 @@ type Status = {
   home: string
   port?: number
   stderr: string[]
+  extension: ReturnType<typeof BrowserExtension.status>
 }
 
 let client: Client | null = null
@@ -45,6 +47,19 @@ export function status(): Status {
     home: config.home,
     port: config.port,
     stderr: stderrTail.slice(-5),
+    extension: BrowserExtension.status(),
+  }
+}
+
+// Starting the MCP server here keeps browser_status truthful: the client is
+// lazy, so without this a status call before the first browser call reports
+// connected:false even though everything works.
+export async function probe(): Promise<{ error?: string }> {
+  try {
+    await connection()
+    return {}
+  } catch (error) {
+    return { error: message(error) }
   }
 }
 
@@ -64,8 +79,19 @@ export async function call(commands: string): Promise<Call> {
     else if (item.type === "image") images.push({ mime: item.mimeType, data: item.data })
   }
   const text = texts.join("\n")
-  if (result.isError) throw new Error(text.trim() || "Browser MCP call failed")
+  if (result.isError) throw new Error(await failure(text))
   return { text, images }
+}
+
+// Turn the daemon's two setup states into something an agent can act on: the
+// extension missing (auto-install through Chrome policy) and the one-time Allow
+// click in the extension popup.
+async function failure(text: string): Promise<string> {
+  const output = text.trim() || "Browser MCP call failed"
+  if (/no browser is connected/i.test(output)) return `${output}\n\n${BrowserExtension.hint(await BrowserExtension.ensure())}`
+  if (/click allow in the browser mcp extension/i.test(output))
+    return `${output}\n\nThe user has to click Allow in the extension popup, and its six-digit code must match the one above; then retry.`
+  return output
 }
 
 export async function run(tool: string, args: any, _sessionID: string): Promise<{ content: string | object }> {
@@ -152,8 +178,9 @@ async function click(args: any): Promise<string> {
   if (!args.selector) throw new Error("Selector is required")
   const lines = tabLine(args.tabId)
   const timeout = number(args.timeoutMs) ?? 0
-  if (timeout > 0) lines.push(`wait ${BrowserDsl.target(String(args.selector), number(args.index))} --timeout ${timeout}`)
-  lines.push(`click ${BrowserDsl.target(String(args.selector), number(args.index))}`)
+  const target = BrowserDsl.target(String(args.selector), number(args.index))
+  if (timeout > 0) lines.push(`wait ${target} --timeout ${timeout}`)
+  lines.push(`click ${target}`)
   const { text } = await call(lines.join("\n"))
   return BrowserDsl.summarize(text) || `Clicked ${args.selector}`
 }
@@ -162,18 +189,19 @@ async function type(args: any): Promise<string> {
   if (!args.selector) throw new Error("Selector is required")
   if (args.text === undefined) throw new Error("Text is required")
   const selector = String(args.selector)
-  const index = number(args.index) ?? 0
+  const index = number(args.index)
   const lines = tabLine(args.tabId)
   // `fill` replaces the value; plain `type` appends to whatever is there, as
   // the agent-browser engine does unless asked to clear.
-  if (index > 0) {
+  if (index !== null && index > 0) {
     lines.push(`eval ${BrowserDsl.code(BrowserScripts.typeScript(selector, index, String(args.text), !!args.clear))}`)
     const result = BrowserDsl.json((await call(lines.join("\n"))).text)
     if (!result?.ok) throw new Error(result?.error || "Type failed")
     return `Typed "${args.text}" into ${selector}`
   }
-  if (args.clear) lines.push(`fill ${BrowserDsl.target(selector)} ${BrowserDsl.quote(String(args.text))}`)
-  else lines.push(`click ${BrowserDsl.target(selector)}`, `type ${BrowserDsl.quote(String(args.text))}`)
+  const target = BrowserDsl.target(selector, index)
+  if (args.clear) lines.push(`fill ${target} ${BrowserDsl.quote(String(args.text))}`)
+  else lines.push(`click ${target}`, `type ${BrowserDsl.quote(String(args.text))}`)
   const { text } = await call(lines.join("\n"))
   return BrowserDsl.summarize(text) || `Typed "${args.text}" into ${selector}`
 }
@@ -181,7 +209,7 @@ async function type(args: any): Promise<string> {
 async function select(args: any): Promise<string> {
   if (!args.selector) throw new Error("Selector is required")
   const selector = String(args.selector)
-  const index = number(args.index) ?? 0
+  const index = number(args.index)
   const lines = tabLine(args.tabId)
   const value = string(args.value)
   const label = string(args.label)
@@ -190,7 +218,7 @@ async function select(args: any): Promise<string> {
     throw new Error("value, label, or optionIndex is required")
   }
   if (optionIndex !== null) {
-    lines.push(`eval ${BrowserDsl.code(BrowserScripts.selectScript(selector, index, value, label, optionIndex))}`)
+    lines.push(`eval ${BrowserDsl.code(BrowserScripts.selectScript(selector, index ?? 0, value, label, optionIndex))}`)
     const result = BrowserDsl.json((await call(lines.join("\n"))).text)
     if (!result?.ok) throw new Error(result?.error || "Select failed")
     return `Selected ${result.label || result.value} in ${selector}`
@@ -219,7 +247,7 @@ async function snapshot(args: any): Promise<string> {
 async function query(args: any): Promise<{ content: string | object }> {
   const selector = string(args.selector)
   const mode = string(args.mode) ?? "text"
-  const index = number(args.index) ?? 0
+  const index = number(args.index)
   const limit = number(args.limit) ?? (mode === "page_text" ? BrowserScripts.PAGE_TEXT_LIMIT : BrowserScripts.LIST_LIMIT)
   const timeout = number(args.timeoutMs) ?? 0
   const tab = tabLine(args.tabId)
@@ -249,21 +277,21 @@ async function query(args: any): Promise<{ content: string | object }> {
     return { content: BrowserDsl.printed((await call(lines.join("\n"))).text) }
   }
   if (mode === "value") {
-    lines.push(`eval ${BrowserDsl.code(BrowserScripts.nthScript("value", selector, index))}`)
+    lines.push(`eval ${BrowserDsl.code(BrowserScripts.nthScript("value", selector, index ?? 0))}`)
     return { content: stringify(BrowserScripts.ensureEvalResult(BrowserDsl.json((await call(lines.join("\n"))).text), "Value lookup failed")) }
   }
   if (mode === "attribute") {
     if (!args.attribute) throw new Error("attribute is required")
-    lines.push(`eval ${BrowserDsl.code(BrowserScripts.nthScript("attribute", selector, index, String(args.attribute)))}`)
+    lines.push(`eval ${BrowserDsl.code(BrowserScripts.nthScript("attribute", selector, index ?? 0, String(args.attribute)))}`)
     return { content: stringify(BrowserScripts.ensureEvalResult(BrowserDsl.json((await call(lines.join("\n"))).text), "Attribute lookup failed")) }
   }
   if (mode === "property") {
     if (!args.property) throw new Error("property is required")
-    lines.push(`eval ${BrowserDsl.code(BrowserScripts.nthScript("property", selector, index, String(args.property)))}`)
+    lines.push(`eval ${BrowserDsl.code(BrowserScripts.nthScript("property", selector, index ?? 0, String(args.property)))}`)
     return { content: stringify(BrowserScripts.ensureEvalResult(BrowserDsl.json((await call(lines.join("\n"))).text), "Property lookup failed")) }
   }
   if (mode === "html") {
-    lines.push(`eval ${BrowserDsl.code(BrowserScripts.nthScript("html", selector, index))}`)
+    lines.push(`eval ${BrowserDsl.code(BrowserScripts.nthScript("html", selector, index ?? 0))}`)
     return { content: stringify(BrowserScripts.ensureEvalResult(BrowserDsl.json((await call(lines.join("\n"))).text), "HTML lookup failed")) }
   }
   if (mode === "list") {
@@ -310,13 +338,13 @@ async function highlight(args: any): Promise<{ content: object }> {
   const lines = tabLine(args.tabId)
   const timeout = number(args.timeoutMs) ?? 0
   const selector = String(args.selector)
-  const index = number(args.index) ?? 0
+  const index = number(args.index)
   if (timeout > 0) lines.push(`wait ${BrowserDsl.target(selector, index)} --timeout ${timeout}`)
   lines.push(
     `eval ${BrowserDsl.code(
       BrowserScripts.highlightScript(
         selector,
-        index,
+        index ?? 0,
         string(args.color) ?? "#ff0000",
         number(args.duration) ?? 2000,
         args.showInfo !== false,

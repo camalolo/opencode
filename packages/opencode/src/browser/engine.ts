@@ -9,6 +9,7 @@ export type Info = {
   command?: string[]
   home?: string
   port?: number
+  autoInstall?: boolean
 }
 
 const DEFAULT: Info = { engine: "playwright" }
@@ -25,6 +26,7 @@ export function configure(input: ConfigBrowserV1.Browser | undefined): Info {
     command: input?.browsermcp?.command,
     home: input?.browsermcp?.home,
     port: input?.browsermcp?.port,
+    autoInstall: input?.browsermcp?.autoInstall,
   }
   current = next
   return next

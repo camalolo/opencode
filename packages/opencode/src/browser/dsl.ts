@@ -54,9 +54,16 @@ export function summarize(text: string): string {
       const index = line.indexOf(" — ")
       return index >= 0 ? line.slice(index + 3) : ""
     })
-    .filter(Boolean)
+    .filter((note) => note && !isSandboxNoise(note))
     .join("\n")
   return [printed(text), notes].filter(Boolean).join("\n")
+}
+
+// The daemon reports new console errors after an action. Pages with sandboxed
+// frames (ads, widgets) spam `Blocked script execution in 'about:blank'…`
+// without the agent doing anything, so those notes are dropped.
+function isSandboxNoise(note: string): boolean {
+  return /new console error/i.test(note) && /sandbox/i.test(note)
 }
 
 export function json(text: string): any {
@@ -82,8 +89,9 @@ export function code(source: string): string {
   return `'${flat.replace(/'/g, "\\'")}'`
 }
 
-// Playwright selector grammar: `>> nth=` picks one of several matches.
+// Playwright selector grammar: `>> nth=` picks one of several matches. Only an
+// explicit index gets the chain, so a plain selector still errors on several
+// matches (the daemon then says to pass one).
 export function target(selector: string, index?: number | null): string {
-  const at = index ?? 0
-  return quote(at > 0 ? `${selector} >> nth=${at}` : selector)
+  return quote(index === null || index === undefined ? selector : `${selector} >> nth=${index}`)
 }

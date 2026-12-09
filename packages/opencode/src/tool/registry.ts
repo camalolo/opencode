@@ -27,6 +27,7 @@ import { InvalidTool } from "./invalid"
 import { SkillTool } from "./skill"
 import { SleepCancelTool, SleepStatusTool, SleepUntilTool } from "./sleep"
 import { BrowserEngine } from "@/browser/engine"
+import { BrowserExtension } from "@/browser/extension"
 import { BrowserTools } from "@/browser/tools"
 import * as Tool from "./tool"
 import { Config } from "@/config/config"
@@ -230,6 +231,7 @@ const layer = Layer.effect(
 
         const resolved = yield* config.get()
         BrowserEngine.configure(resolved.browser)
+        if (BrowserEngine.isMcp()) void BrowserExtension.ensure()
         const browser = BrowserEngine.isMcp() ? browserToolsMcp : browserTools
         const questionEnabled = ["app", "cli", "desktop"].includes(flags.client) || flags.enableQuestionTool
 

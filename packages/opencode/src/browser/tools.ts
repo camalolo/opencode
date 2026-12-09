@@ -467,7 +467,11 @@ export const StatusTool = Tool.define(
         if (BrowserEngine.isMcp()) {
           return {
             title: "browser status",
-            output: JSON.stringify({ ...BrowserMcp.status(), claims: BrowserAgent.listClaims() }),
+            output: JSON.stringify({
+              ...BrowserMcp.status(),
+              ...(await BrowserMcp.probe()),
+              claims: BrowserAgent.listClaims(),
+            }),
             metadata: {},
           }
         }
@@ -518,31 +522,41 @@ export const DebugTool = Tool.define(
   Effect.succeed({
     description: "Debug plugin loading and connection status.",
     parameters: EmptyParameters,
-    execute: (_params: Schema.Schema.Type<typeof EmptyParameters>, _ctx: Tool.Context): Effect.Effect<Result> =>
-      Effect.succeed({
+    execute: (_params: Schema.Schema.Type<typeof EmptyParameters>, _ctx: Tool.Context): Effect.Effect<Result> => {
+      if (BrowserEngine.isMcp()) {
+        const state = BrowserMcp.status()
+        const extension = state.extension
+        return Effect.succeed({
+          title: "browser debug",
+          output: [
+            "loaded: true",
+            "backend: browsermcp (built-in)",
+            `connected: ${state.connected}`,
+            `version: ${state.version ?? ""}`,
+            `command: ${state.command.join(" ")}`,
+            `home: ${state.home}`,
+            `stderr: ${state.stderr.join(" | ")}`,
+            `extension: ${extension.installed ?? "not installed"}${extension.autoInstall ? "" : " (auto-install off)"}`,
+            `install: ${extension.last ? `${extension.last.action}: ${extension.last.detail}` : "not attempted"}`,
+            `claims: ${JSON.stringify(BrowserAgent.listClaims())}`,
+            `timestamp: ${new Date().toISOString()}`,
+          ].join("\n"),
+          metadata: {},
+        })
+      }
+      return Effect.succeed({
         title: "browser debug",
-        output: BrowserEngine.isMcp()
-          ? [
-              "loaded: true",
-              "backend: browsermcp (built-in)",
-              `connected: ${BrowserMcp.status().connected}`,
-              `version: ${BrowserMcp.status().version ?? ""}`,
-              `command: ${BrowserMcp.status().command.join(" ")}`,
-              `home: ${BrowserMcp.status().home}`,
-              `stderr: ${BrowserMcp.status().stderr.join(" | ")}`,
-              `claims: ${JSON.stringify(BrowserAgent.listClaims())}`,
-              `timestamp: ${new Date().toISOString()}`,
-            ].join("\n")
-          : [
-              "loaded: true",
-              `backend: agent-browser (built-in)`,
-              `agentSession: ${BrowserDaemon.status().session}`,
-              `agentConnection: ${JSON.stringify(BrowserDaemon.status().connection)}`,
-              `agentBrowserVersion: ${BrowserDaemon.daemonVersion() ?? ""}`,
-              `timestamp: ${new Date().toISOString()}`,
-            ].join("\n"),
+        output: [
+          "loaded: true",
+          `backend: agent-browser (built-in)`,
+          `agentSession: ${BrowserDaemon.status().session}`,
+          `agentConnection: ${JSON.stringify(BrowserDaemon.status().connection)}`,
+          `agentBrowserVersion: ${BrowserDaemon.daemonVersion() ?? ""}`,
+          `timestamp: ${new Date().toISOString()}`,
+        ].join("\n"),
         metadata: {},
-      }),
+      })
+    },
   }),
 )
 
@@ -568,7 +582,8 @@ pdf [<path>] | dialog accept|dismiss | console [--errors] | requests [--filter "
 eval "<js function>" [<target>]
 More: help, help <command>
 Targets: a snapshot ref (e12), getByRole('button', { name: 'Go' }), getByLabel/getByText/getByPlaceholder('…'), or a CSS selector.
-Quote text with spaces: "like this". The parser splits lines before quoting, so keep eval code on one line and avoid single quotes inside it.`
+Quote text with spaces: "like this". The parser splits lines before quoting, so keep eval code on one line and avoid single quotes inside it.
+An eval that navigates can lose its own ✓ line: follow it with wait and a read (get url, get title) instead of trusting its ack.`
 
 export const CommandTool = Tool.define(
   "browser_command",
