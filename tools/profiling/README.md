@@ -70,6 +70,11 @@ Always-on sampler (server, opt-in):
 
 - Set `OPENCODE_CPU_PROFILE_DIR` in the server environment and `opencode serve`
   samples JavaScriptCore at 1ms and writes one window file every 15 minutes
+  (**on-demand only**: the 1ms native sampling thread costs ~2-2.5% CPU
+  continuously and is invisible to its own profiles — a bare Bun process
+  sleeping burns 0.1% without it and 2% with it. The fleet drop-ins keep the
+  env commented out; uncomment + deploy for a profiling session, then
+  re-comment. Spans/OTLP are the always-on, cheap alternative.)
   (`OPENCODE_CPU_PROFILE_WINDOW_S`, default 900). Files rotate themselves
   (`OPENCODE_CPU_PROFILE_KEEP_DAYS` default 14, `OPENCODE_CPU_PROFILE_MAX_MB`
   default 256). Each file holds self/inclusive sample counts per function plus
