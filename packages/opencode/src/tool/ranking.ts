@@ -26,18 +26,15 @@ type Usage = {
   readonly byDirectory: ReadonlyMap<string, ReadonlyMap<string, number>>
 }
 
-type Cursor = { readonly time: number; readonly id: string }
-
 type State = {
-  /** Last `(time_created, id)` counted; undefined until the first walk reaches the end. */
-  readonly cursor: Cursor | undefined
+  /** Last `time_created` counted; undefined until the first walk reaches the end. */
+  readonly cursor: number | undefined
   /** `${day}\0${directory}\0${name}` -> count. Days before the window are dropped on scan. */
   readonly buckets: ReadonlyMap<string, number>
   readonly usage: Usage
 }
 
 type Row = {
-  readonly id: string
   readonly time_created: number
   readonly directory: string | null
   readonly tool: string | null
@@ -68,7 +65,16 @@ const decodeBucketKey = (key: string) => {
  * Counting is incremental: rows removed after they were counted (session
  * revert, pruned parts) keep counting until their day leaves the window, and
  * rows inserted with an old `time_created` after the cursor passed them are
- * not seen. Both only shift ranking weights, never correctness of the tools.
+ * not seen. Parts sharing the exact `time_created` of a batch boundary can
+ * straddle the page cut and be missed. All three only shift ranking weights,
+ * never correctness of the tools.
+ *
+ * The walk keysets on `time_created` alone (`ORDER BY time_created`, the
+ * existing `part_time_created_idx`) so SQLite streams and stops at `LIMIT`
+ * instead of materializing and sorting the remaining range: an `(time, id)`
+ * keyset turns the `WHERE` into a `MULTI-INDEX OR`, which re-scans and sorts
+ * everything past the cursor on every batch (measured 17s for a 40k-part
+ * walk, versus 326ms for this form).
  */
 export interface Interface {
   /** Usage counts for one directory, falling back to all-directory totals. */
@@ -116,22 +122,21 @@ export const layer = Layer.effect(
           for (;;) {
             const rows = yield* database.db
               .all<Row>(sql`
-                SELECT p.id AS id, p.time_created AS time_created, s.directory AS directory,
+                SELECT p.time_created AS time_created, s.directory AS directory,
                   json_extract(p.data, '$.tool') AS tool,
                   CASE WHEN json_type(p.data, '$.metadata.toolCalls') = 'array'
                     THEN json_extract(p.data, '$.metadata.toolCalls') END AS calls
                 FROM part p
                 LEFT JOIN session s ON s.id = p.session_id
                 WHERE json_extract(p.data, '$.type') = 'tool'
-                  AND (p.time_created > ${cursor?.time ?? -1}
-                    OR (p.time_created = ${cursor?.time ?? -1} AND p.id > ${cursor?.id ?? ""}))
-                ORDER BY p.time_created, p.id
+                  AND p.time_created > ${cursor ?? -1}
+                ORDER BY p.time_created
                 LIMIT ${BATCH}
               `)
               .pipe(Effect.orDie)
             for (const row of rows) record(row)
             const last = rows.at(-1)
-            if (last) cursor = { time: last.time_created, id: last.id }
+            if (last) cursor = last.time_created
             if (rows.length < BATCH) break
           }
 
