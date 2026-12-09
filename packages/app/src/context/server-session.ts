@@ -29,6 +29,11 @@ const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 const SKIP_PARTS = new Set(["patch", "step-start", "step-finish"])
 const initialMessagePageSize = 20
 const historyMessagePageSize = 200
+// A stream-gap resync only needs to refresh what a gap can change: recent
+// messages. Refetching the whole loaded timeline (thousands of messages after
+// scrolling deep) made one reconnect cost seconds of server time and megabytes
+// of JSON; messages older than this window stay in cache (preserveUnfetched).
+const resyncMessageLimit = 500
 const sessionInfoLimit = 2_048
 const emptyIDs: ReadonlySet<string> = new Set()
 
@@ -878,12 +883,14 @@ export function createServerSession(
       const cached = data.message[sessionID] !== undefined && meta.limit[sessionID] !== undefined
       if (cached && data.info[sessionID] && !options?.force) return
       // A gap resync must not shrink the visible timeline: live events grow
-      // the store past the last applied page size, so a forced window is the
-      // larger of the two. preserveUnfetched keeps anything older cached.
+      // the store past the last applied page size, so a forced window covers
+      // the larger of the two, capped at the recent timeline a gap can touch
+      // (preserveUnfetched keeps anything older cached).
+      const loaded = Math.max(meta.limit[sessionID] ?? 0, data.message[sessionID]?.length ?? 0)
       const limit =
         options?.messageLimit ??
         (options?.force
-          ? Math.max(meta.limit[sessionID] ?? 0, data.message[sessionID]?.length ?? 0, initialMessagePageSize)
+          ? Math.max(Math.min(loaded, resyncMessageLimit), initialMessagePageSize)
           : (meta.limit[sessionID] ?? initialMessagePageSize))
       await Promise.all([
         resolve(sessionID, options),

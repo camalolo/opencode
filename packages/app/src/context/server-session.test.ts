@@ -635,6 +635,27 @@ describe("server session", () => {
     expect(store.data.part[assistant.id]).toEqual([live])
   })
 
+  test("caps a forced resync at the recent timeline and keeps older messages cached", async () => {
+    const base = 1_700_000_000_000
+    const messages = Array.from({ length: 600 }, (_, index) => ({
+      info: userMessage(`msg-${String(index + 1).padStart(4, "0")}`, { time: { created: base + index + 1 } }),
+      parts: [] as Part[],
+    }))
+    const client = messageClient(response(messages, "older"), response(messages.slice(100), "older"))
+    const store = createServerSession(client)
+
+    await store.sync("child", { messageLimit: 600 })
+    expect(store.data.message.child).toHaveLength(600)
+
+    await store.sync("child", { force: true })
+    expect(client.requests).toHaveLength(2)
+    expect(client.requests[1]).toMatchObject({ limit: 500 })
+    expect(store.data.message.child).toHaveLength(600)
+    const ids = store.data.message.child!.map((message) => message.id)
+    expect(ids).toContain("msg-0001")
+    expect(ids).toContain("msg-0600")
+  })
+
   test("merges live events into the initial page", async () => {
     const pending = deferredResponse()
     const user = userMessage("message-1")
