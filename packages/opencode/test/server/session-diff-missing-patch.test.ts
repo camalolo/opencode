@@ -11,11 +11,13 @@
  * asserts that GET /session/<id>/diff returns 200 with empty data.
  */
 import { afterEach, describe, expect } from "bun:test"
+import { mkdir, rm, writeFile } from "node:fs/promises"
+import path from "path"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
+import { Global } from "@opencode-ai/core/global"
 import { Effect, Layer } from "effect"
 import { SessionPaths } from "@/server/routes/instance/httpapi/groups/session"
 import { Session } from "@/session/session"
-import { Storage } from "@/storage/storage"
 import { SessionV1 } from "@opencode-ai/core/v1/session"
 import { MessageID } from "@/session/schema"
 import { ProviderV2 } from "@opencode-ai/core/provider"
@@ -25,7 +27,7 @@ import { disposeAllInstances, TestInstance } from "../fixture/fixture"
 import { testEffect } from "../lib/effect"
 import { httpApiLayer, requestInDirectory } from "./httpapi-layer"
 
-const it = testEffect(Layer.mergeAll(LayerNode.compile(LayerNode.group([Session.node, Storage.node])), httpApiLayer))
+const it = testEffect(Layer.mergeAll(LayerNode.compile(LayerNode.group([Session.node])), httpApiLayer))
 
 afterEach(async () => {
   await disposeAllInstances()
@@ -49,9 +51,16 @@ describe("session diff with missing patch (#26574)", () => {
 
         // Mimic legacy/imported on-disk shape: a diff entry with no
         // `patch` text. Pre-fix the typed response encoder rejects
-        // this and returns 400.
-        yield* Storage.Service.use((storage) =>
-          storage.write(["session_diff", session.id], [{ file: "legacy.txt", additions: 1, deletions: 0 }]),
+        // this and returns 400. Written directly because the file-backed
+        // Storage service is gone; this keeps the endpoint's independence
+        // from legacy session-level diff files covered.
+        const legacy = path.join(Global.Path.data, "storage", "session_diff", session.id + ".json")
+        yield* Effect.acquireRelease(
+          Effect.promise(async () => {
+            await mkdir(path.dirname(legacy), { recursive: true })
+            await writeFile(legacy, JSON.stringify([{ file: "legacy.txt", additions: 1, deletions: 0 }]))
+          }),
+          () => Effect.promise(() => rm(legacy, { force: true })),
         )
 
         const response = yield* requestInDirectory(

@@ -5,7 +5,7 @@ import { ConfigErrorV1 } from "@opencode-ai/core/v1/config/error"
 import { Effect, Layer } from "effect"
 import { HttpClient, HttpClientRequest, HttpRouter } from "effect/unstable/http"
 import { errorLayer } from "../../src/server/routes/instance/httpapi/middleware/error"
-import { NotFoundError } from "../../src/storage/storage"
+import { NotFoundError } from "@/util/error"
 import { testEffect } from "../lib/effect"
 
 const it = testEffect(Layer.mergeAll(NodeHttpServer.layerTest, NodeServices.layer))
@@ -83,7 +83,7 @@ describe("HttpApi error middleware", () => {
     }),
   )
 
-  it.live("does not map storage not-found defects to 404", () =>
+  it.live("does not map not-found defects to 404", () =>
     Effect.gen(function* () {
       yield* HttpRouter.add(
         "GET",

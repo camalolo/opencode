@@ -9,7 +9,6 @@ import { Account } from "@/account/account"
 import { Config } from "@/config/config"
 import { Git } from "@/git"
 import { Ripgrep } from "@opencode-ai/core/ripgrep"
-import { Storage } from "@/storage/storage"
 import { Snapshot } from "@/snapshot"
 import { Plugin } from "@/plugin"
 import { ModelsDev } from "@opencode-ai/core/models-dev"
@@ -65,7 +64,6 @@ export const AppLayer = AppNodeBuilderV1.build(
     Account.node,
     Config.node,
     Git.node,
-    Storage.node,
     Snapshot.node,
     Plugin.node,
     ModelsDev.node,

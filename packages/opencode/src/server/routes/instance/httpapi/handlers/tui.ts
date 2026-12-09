@@ -99,7 +99,7 @@ export const tuiHandlers = HttpApiBuilder.group(InstanceHttpApi, "tui", (handler
       payload: typeof TuiEvent.SessionSelect.data.Type
     }) {
       if (!ctx.payload.sessionID.startsWith("ses")) return yield* new HttpApiError.BadRequest({})
-      yield* SessionError.mapStorageNotFound(session.get(ctx.payload.sessionID))
+      yield* SessionError.mapNotFound(session.get(ctx.payload.sessionID))
       yield* events.publish(TuiEvent.SessionSelect, ctx.payload)
       return true
     })

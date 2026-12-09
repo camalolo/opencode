@@ -10,7 +10,7 @@ import { SessionProcessor } from "./processor"
 import { Agent } from "@/agent/agent"
 import { Plugin } from "@/plugin"
 import { Config } from "@/config/config"
-import { NotFoundError } from "@/storage/storage"
+import { NotFoundError } from "@/util/error"
 import { Database } from "@opencode-ai/core/database/database"
 
 import { Effect, Layer, Context, Stream } from "effect"

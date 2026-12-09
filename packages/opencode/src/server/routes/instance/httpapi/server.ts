@@ -48,7 +48,6 @@ import { ShareNext } from "@/share/share-next"
 import { Skill } from "@/skill"
 import { Discovery } from "@/skill/discovery"
 import { Snapshot } from "@/snapshot"
-import { Storage } from "@/storage/storage"
 import { ToolRegistry } from "@/tool/registry"
 import { Deploy } from "@/deploy/deploy"
 import { DeployResume } from "@/deploy/resume"
@@ -230,7 +229,6 @@ const app = LayerNode.group([
   Env.node,
   Git.node,
   Ripgrep.node,
-  Storage.node,
   Snapshot.node,
   Plugin.node,
   ModelsDev.node,
