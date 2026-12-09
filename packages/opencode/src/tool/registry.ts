@@ -26,6 +26,7 @@ import { WriteTool } from "./write"
 import { InvalidTool } from "./invalid"
 import { SkillTool } from "./skill"
 import { SleepCancelTool, SleepStatusTool, SleepUntilTool } from "./sleep"
+import { BrowserEngine } from "@/browser/engine"
 import { BrowserTools } from "@/browser/tools"
 import * as Tool from "./tool"
 import { Config } from "@/config/config"
@@ -131,14 +132,16 @@ const layer = Layer.effect(
     const sleepUntilTool = yield* SleepUntilTool
     const sleepCancelTool = yield* SleepCancelTool
     const sleepStatusTool = yield* SleepStatusTool
-    const browserInfos = yield* Effect.all(BrowserTools.all)
-    const browser = yield* Effect.all(browserInfos.map((info) => Tool.init(info)))
     const agent = yield* Agent.Service
     const codeMode = flags.experimentalCodeMode ? yield* Effect.promise(() => import("./code-mode")) : undefined
     const codeModeTool = codeMode ? yield* codeMode.CodeModeTool : undefined
     // Same interactive-client list as the question tool; "acp" and headless runs stay without it.
     const sendFileEnabled = ["app", "cli", "desktop"].includes(flags.client)
     const sendFileToUser = sendFileEnabled ? yield* SendFileToUserTool : undefined
+    const browserInfos = yield* Effect.all(BrowserTools.all)
+    const browserTools = yield* Effect.all(browserInfos.map((info) => Tool.init(info)))
+    const browserInfosMcp = yield* Effect.all([...BrowserTools.all, BrowserTools.CommandTool])
+    const browserToolsMcp = yield* Effect.all(browserInfosMcp.map((info) => Tool.init(info)))
 
     const state = yield* InstanceState.make<State>(
       Effect.fn("ToolRegistry.state")(function* (ctx) {
@@ -225,7 +228,9 @@ const layer = Layer.effect(
           }
         }
 
-        yield* config.get()
+        const resolved = yield* config.get()
+        BrowserEngine.configure(resolved.browser)
+        const browser = BrowserEngine.isMcp() ? browserToolsMcp : browserTools
         const questionEnabled = ["app", "cli", "desktop"].includes(flags.client) || flags.enableQuestionTool
 
         const tool = yield* Effect.all({

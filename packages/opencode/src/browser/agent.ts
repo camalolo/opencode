@@ -1,14 +1,13 @@
 export * as BrowserAgent from "./agent"
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs"
-import { basename, dirname, isAbsolute, join, resolve } from "node:path"
-import { homedir, tmpdir } from "node:os"
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
+import { isAbsolute, join, resolve } from "node:path"
+import { tmpdir } from "node:os"
 import { BrowserDaemon } from "./daemon"
-
-const PAGE_TEXT_LIMIT = 20000
-const LIST_LIMIT = 50
-const POLL_MS = 500
-const DOWNLOADS_DIR = join(homedir(), ".opencode-browser", "downloads")
+import { BrowserDownloads } from "./downloads"
+import { BrowserEngine } from "./engine"
+import { BrowserMcp } from "./browsermcp"
+import { BrowserScripts } from "./scripts"
 
 // Tab ownership lives in this process: one daemon per server, one opencode
 // server process per server, so a Map is the whole registry.
@@ -35,26 +34,6 @@ export function releaseTab(tabId: number, owner?: string): { tabId: number; rele
   if (owner && current !== owner) return { tabId, released: false }
   claims.delete(tabId)
   return { tabId, released: true }
-}
-
-const downloads: { path: string; filename?: string; url?: string; timestamp: string }[] = []
-
-function recordDownload(entry: { path: string; filename?: string; url?: string }) {
-  downloads.unshift({ ...entry, timestamp: new Date().toISOString() })
-  if (downloads.length > 50) downloads.length = 50
-}
-
-function resolveDownloadPath(filename?: string, url?: string): string {
-  let name = typeof filename === "string" ? filename.trim() : ""
-  if (!name && typeof url === "string") {
-    try {
-      name = basename(new URL(url).pathname) || ""
-    } catch {}
-  }
-  if (!name) name = `download-${Date.now()}`
-  const fullPath = isAbsolute(name) ? name : join(DOWNLOADS_DIR, name)
-  mkdirSync(dirname(fullPath), { recursive: true })
-  return fullPath
 }
 
 function numberArg(value: unknown): number | null {
@@ -87,7 +66,7 @@ async function evaluate(script: string): Promise<any> {
 
 async function waitForCount(selector: string, minimum: number, timeoutMs: number, pollMs: number): Promise<number> {
   const timeout = Math.max(0, timeoutMs)
-  const poll = Math.max(0, pollMs || POLL_MS)
+  const poll = Math.max(0, pollMs || BrowserScripts.POLL_MS)
   const start = Date.now()
   while (true) {
     const data = await BrowserDaemon.command("count", { selector })
@@ -98,175 +77,18 @@ async function waitForCount(selector: string, minimum: number, timeoutMs: number
   }
 }
 
-function evalScript(body: string): string {
-  return `(() => { ${body} })()`
-}
-
-function typeScript(selector: string, index: number, text: string, clear: boolean): string {
-  const payload = JSON.stringify({ selector, index, text, clear })
-  return evalScript(`
-    const payload = ${payload};
-    let matches = [];
-    try { matches = Array.from(document.querySelectorAll(payload.selector)); } catch { return { ok: false, error: "Invalid selector" }; }
-    const element = matches[payload.index];
-    if (!element) return { ok: false, error: "Element not found" };
-    const tag = element.tagName ? element.tagName.toUpperCase() : "";
-    if (tag === "INPUT" || tag === "TEXTAREA") {
-      if (payload.clear) element.value = "";
-      element.value = (element.value || "") + payload.text;
-      element.dispatchEvent(new Event("input", { bubbles: true }));
-      element.dispatchEvent(new Event("change", { bubbles: true }));
-      return { ok: true };
-    }
-    if (element.isContentEditable) {
-      if (payload.clear) element.textContent = "";
-      element.textContent = (element.textContent || "") + payload.text;
-      element.dispatchEvent(new Event("input", { bubbles: true }));
-      return { ok: true };
-    }
-    return { ok: false, error: "Element is not typable" };
-  `)
-}
-
-function selectScript(selector: string, index: number, value: string | undefined, label: string | undefined, optionIndex: number | null): string {
-  const payload = JSON.stringify({ selector, index, value: value ?? null, label: label ?? null, optionIndex })
-  return evalScript(`
-    const payload = ${payload};
-    let matches = [];
-    try { matches = Array.from(document.querySelectorAll(payload.selector)); } catch { return { ok: false, error: "Invalid selector" }; }
-    const element = matches[payload.index];
-    if (!element) return { ok: false, error: "Element not found" };
-    if (!element.tagName || element.tagName.toUpperCase() !== "SELECT") return { ok: false, error: "Element is not a select" };
-    const options = Array.from(element.options || []);
-    let chosen = null;
-    if (payload.value !== null) chosen = options.find((option) => option.value === payload.value) || null;
-    if (!chosen && payload.label !== null) {
-      const target = payload.label.trim();
-      chosen = options.find((option) => (option.label || option.textContent || "").trim() === target) || null;
-    }
-    if (!chosen && payload.optionIndex !== null) chosen = options[payload.optionIndex] || null;
-    if (!chosen) return { ok: false, error: "Option not found" };
-    element.value = chosen.value;
-    chosen.selected = true;
-    element.dispatchEvent(new Event("input", { bubbles: true }));
-    element.dispatchEvent(new Event("change", { bubbles: true }));
-    return { ok: true, value: element.value, label: (chosen.label || chosen.textContent || "").trim() };
-  `)
-}
-
-function pageTextScript(limit: number, pattern: string | null, flags: string): string {
-  const payload = JSON.stringify({ limit, pattern, flags })
-  return evalScript(`
-    const payload = ${payload};
-    const safeString = (value) => (typeof value === "string" ? value : "");
-    const bodyText = safeString(document.body ? document.body.innerText : "");
-    const inputText = Array.from(document.querySelectorAll("input, textarea, [contenteditable='true']"))
-      .map((element) => {
-        if (element.tagName === "INPUT" || element.tagName === "TEXTAREA") return safeString(element.value);
-        return safeString(element.textContent);
-      })
-      .filter(Boolean)
-      .join("\\n");
-    const combined = [bodyText, inputText].filter(Boolean).join("\\n\\n");
-    const maxSize = Number.isFinite(payload.limit) ? payload.limit : ${PAGE_TEXT_LIMIT};
-    const text = combined.slice(0, Math.max(0, maxSize));
-    let matches = [];
-    if (payload.pattern) {
-      try {
-        const re = new RegExp(payload.pattern, payload.flags || "i");
-        let match;
-        while ((match = re.exec(text)) && matches.length < 50) {
-          matches.push(match[0]);
-          if (!re.global) break;
-        }
-      } catch { matches = []; }
-    }
-    return { url: location.href, title: document.title, text, matches };
-  `)
-}
-
-function listScript(selector: string, limit: number): string {
-  const payload = JSON.stringify({ selector, limit })
-  return evalScript(`
-    const payload = ${payload};
-    let nodes = [];
-    try { nodes = Array.from(document.querySelectorAll(payload.selector)); } catch { return { ok: false, error: "Invalid selector" }; }
-    const maxItems = Math.min(Math.max(1, payload.limit || ${LIST_LIMIT}), 200);
-    const items = nodes.slice(0, maxItems).map((element) => ({
-      text: (element.innerText || element.textContent || "").trim().slice(0, 200),
-      tag: (element.tagName || "").toLowerCase(),
-      ariaLabel: element.getAttribute ? element.getAttribute("aria-label") : null,
-    }));
-    return { ok: true, value: { items, count: nodes.length } };
-  `)
-}
-
-function highlightScript(selector: string, index: number, color: string, durationMs: number, showInfo: boolean): string {
-  const payload = JSON.stringify({ selector, index, color, durationMs, showInfo })
-  return evalScript(`
-    const payload = ${payload};
-    let matches = [];
-    try { matches = Array.from(document.querySelectorAll(payload.selector)); } catch { return { ok: false, error: "Invalid selector" }; }
-    const element = matches[payload.index];
-    if (!element) return { ok: false, error: "Element not found", matched: matches.length };
-    const rect = element.getBoundingClientRect();
-    const previous = element.getAttribute("style") || "";
-    element.style.outline = "2px solid " + payload.color;
-    element.style.outlineOffset = "1px";
-    let info = null;
-    if (payload.showInfo) {
-      info = document.createElement("div");
-      info.textContent = payload.selector + " " + Math.round(rect.width) + "x" + Math.round(rect.height);
-      info.style.cssText = "position:fixed;z-index:2147483647;top:" + Math.max(0, rect.top - 18) + "px;left:" + Math.max(0, rect.left) + "px;background:" + payload.color + ";color:#fff;font:12px monospace;padding:2px 5px;border-radius:3px;pointer-events:none;";
-      document.documentElement.appendChild(info);
-    }
-    setTimeout(() => {
-      if (previous) element.setAttribute("style", previous); else element.removeAttribute("style");
-      if (info) info.remove();
-    }, payload.durationMs);
-    return { ok: true, matched: matches.length, rect: { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) }, durationMs: payload.durationMs };
-  `)
-}
-
-function nthScript(kind: "value" | "attribute" | "property" | "html", selector: string, index: number, key?: string): string {
-  const payload = JSON.stringify({ selector, index, key: key ?? null })
-  const readValue =
-    kind === "value"
-      ? "const value = element.value !== undefined ? element.value : \"\"; return { ok: true, value: typeof value === \"string\" ? value : String(value ?? \"\") };"
-      : kind === "attribute"
-        ? "return { ok: true, value: element.getAttribute ? element.getAttribute(payload.key) : null };"
-        : kind === "property"
-          ? "return { ok: true, value: element[payload.key] };"
-          : "return { ok: true, value: element.outerHTML };"
-  return evalScript(`
-    const payload = ${payload};
-    let nodes = [];
-    try { nodes = Array.from(document.querySelectorAll(payload.selector)); } catch { return { ok: false, error: "Invalid selector" }; }
-    const element = nodes[payload.index];
-    if (!element) return { ok: false, error: "Element not found" };
-    ${readValue}
-  `)
-}
-
-function ensureEvalResult(result: any, fallback: string): any {
-  if (!result || typeof result !== "object" || result.ok !== true) {
-    throw new Error(typeof result?.error === "string" ? result.error : fallback)
-  }
-  return result.value
-}
-
 async function query(args: any): Promise<{ content: string | object }> {
   const selector = stringArg(args.selector)
   const mode = stringArg(args.mode) || "text"
   const index = numberArg(args.index) ?? 0
-  const limit = numberArg(args.limit) ?? (mode === "page_text" ? PAGE_TEXT_LIMIT : LIST_LIMIT)
+  const limit = numberArg(args.limit) ?? (mode === "page_text" ? BrowserScripts.PAGE_TEXT_LIMIT : BrowserScripts.LIST_LIMIT)
   const timeout = numberArg(args.timeoutMs) ?? 0
-  const poll = numberArg(args.pollMs) ?? POLL_MS
+  const poll = numberArg(args.pollMs) ?? BrowserScripts.POLL_MS
   const pattern = stringArg(args.pattern) ?? null
   const flags = stringArg(args.flags) ?? "i"
   if (mode === "page_text") {
     if (selector && timeout > 0) await waitForCount(selector, 1, timeout, poll)
-    const pageText = await evaluate(pageTextScript(limit, pattern, flags))
+    const pageText = await evaluate(BrowserScripts.pageTextScript(limit, pattern, flags))
     return { content: JSON.stringify({ ok: true, value: pageText }, null, 2) }
   }
   if (!selector) throw new Error("selector is required")
@@ -285,7 +107,7 @@ async function query(args: any): Promise<{ content: string | object }> {
   }
   if (mode === "value") {
     if (index > 0) {
-      const value = ensureEvalResult(await evaluate(nthScript("value", selector, index)), "Value lookup failed")
+      const value = BrowserScripts.ensureEvalResult(await evaluate(BrowserScripts.nthScript("value", selector, index)), "Value lookup failed")
       return { content: typeof value === "string" ? value : JSON.stringify(value) }
     }
     const data = await BrowserDaemon.command("inputvalue", { selector })
@@ -294,7 +116,7 @@ async function query(args: any): Promise<{ content: string | object }> {
   if (mode === "attribute") {
     if (!args.attribute) throw new Error("attribute is required")
     if (index > 0) {
-      const value = ensureEvalResult(await evaluate(nthScript("attribute", selector, index, stringArg(args.attribute))), "Attribute lookup failed")
+      const value = BrowserScripts.ensureEvalResult(await evaluate(BrowserScripts.nthScript("attribute", selector, index, stringArg(args.attribute))), "Attribute lookup failed")
       return { content: typeof value === "string" ? value : JSON.stringify(value) }
     }
     const data = await BrowserDaemon.command("getattribute", { selector, attribute: args.attribute })
@@ -302,15 +124,15 @@ async function query(args: any): Promise<{ content: string | object }> {
   }
   if (mode === "property") {
     if (!args.property) throw new Error("property is required")
-    const value = ensureEvalResult(await evaluate(nthScript("property", selector, index, stringArg(args.property))), "Property lookup failed")
+    const value = BrowserScripts.ensureEvalResult(await evaluate(BrowserScripts.nthScript("property", selector, index, stringArg(args.property))), "Property lookup failed")
     return { content: typeof value === "string" ? value : JSON.stringify(value) }
   }
   if (mode === "html") {
-    const value = ensureEvalResult(await evaluate(nthScript("html", selector, index)), "HTML lookup failed")
+    const value = BrowserScripts.ensureEvalResult(await evaluate(BrowserScripts.nthScript("html", selector, index)), "HTML lookup failed")
     return { content: typeof value === "string" ? value : JSON.stringify(value) }
   }
   if (mode === "list") {
-    const value = ensureEvalResult(await evaluate(listScript(selector, limit)), "List lookup failed")
+    const value = BrowserScripts.ensureEvalResult(await evaluate(BrowserScripts.listScript(selector, limit)), "List lookup failed")
     return { content: JSON.stringify({ ok: true, value }, null, 2) }
   }
   throw new Error(`Unknown mode: ${mode}`)
@@ -327,19 +149,7 @@ async function download(args: any): Promise<{ content: string | object }> {
   // downloads get canceled by headless Chrome-for-Testing, so the browser
   // path is reserved for clicks that need the page's session context.
   if (url) {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeout) })
-    if (!res.ok) throw new Error(`Download failed: HTTP ${res.status} for ${url}`)
-    let name = filename
-    if (!name) {
-      try {
-        name = basename(new URL(res.url || url).pathname)
-      } catch {}
-    }
-    if (!name || name === "/") name = `download-${Date.now()}`
-    const path = resolveDownloadPath(name)
-    await Bun.write(path, res)
-    const entry = { path, filename: name, url, size: statSync(path).size }
-    recordDownload(entry)
+    const entry = await BrowserDownloads.downloadUrl(url, filename || undefined, timeout)
     return { content: JSON.stringify({ ok: true, ...entry }, null, 2) }
   }
   return await withTab(args.tabId, async () => {
@@ -347,13 +157,13 @@ async function download(args: any): Promise<{ content: string | object }> {
       await BrowserDaemon.command("click", { selector })
       return { content: JSON.stringify({ ok: true, started: true, selector }, null, 2) }
     }
-    const path = resolveDownloadPath(filename || undefined)
+    const path = BrowserDownloads.resolveDownloadPath(filename || undefined)
     const data = await BrowserDaemon.command("download", { selector, path })
     const entry = {
       path: String(data?.path || path),
       filename: typeof data?.suggestedFilename === "string" ? data.suggestedFilename : undefined,
     }
-    recordDownload(entry)
+    BrowserDownloads.recordDownload(entry)
     return { content: JSON.stringify({ ok: true, ...entry }, null, 2) }
   })
 }
@@ -404,6 +214,7 @@ async function cdpEndpoint(): Promise<{ content: string | object }> {
 // Port of the plugin's agent-backend tool dispatcher. `sessionID` scopes tab
 // claims; everything else is daemon-state based.
 export async function run(tool: string, args: any, sessionID: string): Promise<{ content: string | object }> {
+  if (BrowserEngine.isMcp()) return await BrowserMcp.run(tool, args, sessionID)
   switch (tool) {
     case "get_tabs": {
       const data = await BrowserDaemon.command("tab_list", {})
@@ -417,7 +228,7 @@ export async function run(tool: string, args: any, sessionID: string): Promise<{
       }
     }
     case "list_downloads":
-      return { content: JSON.stringify({ downloads }, null, 2) }
+      return { content: JSON.stringify({ downloads: BrowserDownloads.listDownloads() }, null, 2) }
     case "open_tab": {
       const launchArgs = launchArgsArg(args.chromeArgs)
       if (launchArgs !== undefined) BrowserDaemon.setLaunchArgs(launchArgs)
@@ -467,7 +278,7 @@ export async function run(tool: string, args: any, sessionID: string): Promise<{
         if (!index) {
           await BrowserDaemon.command("type", { selector: args.selector, text: String(args.text), clear: args.clear })
         } else {
-          const result = await evaluate(typeScript(args.selector, index, String(args.text), !!args.clear))
+          const result = await evaluate(BrowserScripts.typeScript(args.selector, index, String(args.text), !!args.clear))
           if (!result?.ok) throw new Error(result?.error || "Type failed")
         }
         return { content: `Typed "${args.text}" into ${args.selector}` }
@@ -483,7 +294,7 @@ export async function run(tool: string, args: any, sessionID: string): Promise<{
         let selectedLabel = args.label
         if (index || args.label !== undefined || args.optionIndex !== undefined) {
           const result = await evaluate(
-            selectScript(args.selector, index, stringArg(args.value), stringArg(args.label), numberArg(args.optionIndex)),
+            BrowserScripts.selectScript(args.selector, index, stringArg(args.value), stringArg(args.label), numberArg(args.optionIndex)),
           )
           if (!result?.ok) throw new Error(result?.error || "Select failed")
           selectedValue = result.value
@@ -561,10 +372,10 @@ export async function run(tool: string, args: any, sessionID: string): Promise<{
         if (!args.selector) throw new Error("Selector is required")
         const index = numberArg(args.index) ?? 0
         if ((numberArg(args.timeoutMs) ?? 0) > 0) {
-          await waitForCount(args.selector, index + 1, numberArg(args.timeoutMs)!, numberArg(args.pollMs) ?? POLL_MS)
+          await waitForCount(args.selector, index + 1, numberArg(args.timeoutMs)!, numberArg(args.pollMs) ?? BrowserScripts.POLL_MS)
         }
         const result = await evaluate(
-          highlightScript(args.selector, index, stringArg(args.color) ?? "#ff0000", numberArg(args.duration) ?? 2000, args.showInfo !== false),
+          BrowserScripts.highlightScript(args.selector, index, stringArg(args.color) ?? "#ff0000", numberArg(args.duration) ?? 2000, args.showInfo !== false),
         )
         if (!result?.ok) throw new Error(result?.error || `Highlight failed (${result?.matched ?? 0} matches for ${args.selector})`)
         return { content: JSON.stringify({ ok: true, selector: args.selector, ...result }, null, 2) }

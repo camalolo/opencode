@@ -4,6 +4,8 @@ import { Effect, Schema } from "effect"
 import * as Tool from "@/tool/tool"
 import { BrowserAgent } from "./agent"
 import { BrowserDaemon } from "./daemon"
+import { BrowserEngine } from "./engine"
+import { BrowserMcp } from "./browsermcp"
 
 const text = (data: { content: string | object }, fallback: string): string => {
   if (typeof data.content === "string") return data.content
@@ -129,6 +131,11 @@ export const OpenTabParameters = Schema.Struct({
 })
 export const CloseTabParameters = Schema.Struct({ tabId: OptionalNumber })
 export const EmptyParameters = Schema.Struct({})
+export const CommandParameters = Schema.Struct({
+  commands: Schema.String.annotate({
+    description: "Browser MCP command lines, one per line. See the tool description for the commands and quoting rules.",
+  }),
+})
 
 type Result = Tool.ExecuteResult<{}>
 // tryPromise's default catch swallows the real message ("An error occurred in
@@ -202,11 +209,12 @@ export const ScreenshotTool = Tool.define(
         const data = await BrowserAgent.run("screenshot", { tabId: params.tabId }, ctx.sessionID)
         const url = text(data, "")
         if (!url.startsWith("data:")) throw new Error(url || "Screenshot failed")
+        const mime = /^data:(image\/[a-z+]+);/.exec(url)?.[1] ?? "image/png"
         return {
           title: "screenshot",
           output: "Screenshot captured.",
           metadata: {},
-          attachments: [{ type: "file" as const, mime: "image/png", url }],
+          attachments: [{ type: "file" as const, mime, url }],
         }
       }),
   }),
@@ -456,6 +464,13 @@ export const StatusTool = Tool.define(
     parameters: EmptyParameters,
     execute: (_params: Schema.Schema.Type<typeof EmptyParameters>, _ctx: Tool.Context): Effect.Effect<Result> =>
       run(async () => {
+        if (BrowserEngine.isMcp()) {
+          return {
+            title: "browser status",
+            output: JSON.stringify({ ...BrowserMcp.status(), claims: BrowserAgent.listClaims() }),
+            metadata: {},
+          }
+        }
         const state = BrowserDaemon.status()
         const health = await BrowserDaemon.healthy()
         return {
@@ -470,17 +485,30 @@ export const StatusTool = Tool.define(
 export const VersionTool = Tool.define(
   "browser_version",
   Effect.succeed({
-    description: "Return the installed @different-ai/opencode-browser plugin version.",
+    description: "Return the browser backend version.",
     parameters: EmptyParameters,
     execute: (_params: Schema.Schema.Type<typeof EmptyParameters>, _ctx: Tool.Context): Effect.Effect<Result> =>
-      Effect.succeed({
-        title: "browser version",
-        output: JSON.stringify({
-          name: "opencode built-in browser",
-          version: BrowserDaemon.daemonVersion(),
-          backend: "agent-browser",
-        }),
-        metadata: {},
+      run(async () => {
+        if (BrowserEngine.isMcp()) {
+          return {
+            title: "browser version",
+            output: JSON.stringify({
+              name: "opencode built-in browser",
+              version: await BrowserMcp.version(),
+              backend: "browsermcp",
+            }),
+            metadata: {},
+          }
+        }
+        return {
+          title: "browser version",
+          output: JSON.stringify({
+            name: "opencode built-in browser",
+            version: BrowserDaemon.daemonVersion(),
+            backend: "agent-browser",
+          }),
+          metadata: {},
+        }
       }),
   }),
 )
@@ -493,15 +521,69 @@ export const DebugTool = Tool.define(
     execute: (_params: Schema.Schema.Type<typeof EmptyParameters>, _ctx: Tool.Context): Effect.Effect<Result> =>
       Effect.succeed({
         title: "browser debug",
-        output: [
-          "loaded: true",
-          `backend: agent-browser (built-in)`,
-          `agentSession: ${BrowserDaemon.status().session}`,
-          `agentConnection: ${JSON.stringify(BrowserDaemon.status().connection)}`,
-          `agentBrowserVersion: ${BrowserDaemon.daemonVersion() ?? ""}`,
-          `timestamp: ${new Date().toISOString()}`,
-        ].join("\n"),
+        output: BrowserEngine.isMcp()
+          ? [
+              "loaded: true",
+              "backend: browsermcp (built-in)",
+              `connected: ${BrowserMcp.status().connected}`,
+              `version: ${BrowserMcp.status().version ?? ""}`,
+              `command: ${BrowserMcp.status().command.join(" ")}`,
+              `home: ${BrowserMcp.status().home}`,
+              `stderr: ${BrowserMcp.status().stderr.join(" | ")}`,
+              `claims: ${JSON.stringify(BrowserAgent.listClaims())}`,
+              `timestamp: ${new Date().toISOString()}`,
+            ].join("\n")
+          : [
+              "loaded: true",
+              `backend: agent-browser (built-in)`,
+              `agentSession: ${BrowserDaemon.status().session}`,
+              `agentConnection: ${JSON.stringify(BrowserDaemon.status().connection)}`,
+              `agentBrowserVersion: ${BrowserDaemon.daemonVersion() ?? ""}`,
+              `timestamp: ${new Date().toISOString()}`,
+            ].join("\n"),
         metadata: {},
+      }),
+  }),
+)
+
+const MCP_DESCRIPTION = `Run Browser MCP command lines against the user's own Chrome. One command per line, stopping at the first error; actions print one ✓ line, reads print their output. Do many steps per call.
+goto <url> | back | forward | reload
+click <target>
+fill <target> "<text>" [--submit]
+type "<text>"
+press <key>
+select <target> "<value>"
+check <target> | uncheck <target>
+wait <ms> | wait --text "<text>" | wait <target>
+tab list | tab new [<url>] | tab select <id> | tab close [<id>]   # close: only tabs this session opened
+snapshot [<target>] [-i] [--depth N]
+find "<text>"
+get text|value|count|url|title [<target>]
+get attr <name> <target>
+screenshot [<target>] [--full] [--path <file>]
+scroll up|down [<px>] | scroll top|bottom | scroll <target>
+hover <target> | drag <from> <to>
+upload <target> <path> | download <url>|<target> [--path <file>]
+pdf [<path>] | dialog accept|dismiss | console [--errors] | requests [--filter "<text>"]
+eval "<js function>" [<target>]
+More: help, help <command>
+Targets: a snapshot ref (e12), getByRole('button', { name: 'Go' }), getByLabel/getByText/getByPlaceholder('…'), or a CSS selector.
+Quote text with spaces: "like this". The parser splits lines before quoting, so keep eval code on one line and avoid single quotes inside it.`
+
+export const CommandTool = Tool.define(
+  "browser_command",
+  Effect.succeed({
+    description: MCP_DESCRIPTION,
+    parameters: CommandParameters,
+    execute: (params: Schema.Schema.Type<typeof CommandParameters>, ctx: Tool.Context): Effect.Effect<Result> =>
+      run(async () => {
+        if (!BrowserEngine.isMcp()) {
+          throw new Error(
+            "browser_command is only available with the browsermcp engine (set browser.engine to \"browsermcp\"); the playwright engine has dedicated browser_* tools",
+          )
+        }
+        const data = await BrowserAgent.run("command", { commands: params.commands }, ctx.sessionID)
+        return { title: "browser commands", output: text(data, ""), metadata: {} }
       }),
   }),
 )
