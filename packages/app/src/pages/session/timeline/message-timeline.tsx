@@ -125,7 +125,7 @@ const markBoundaryGesture = (input: {
   const target = boundaryTarget(input.root, input.target)
   if (target === input.root) {
     input.onMarkScrollGesture(input.root)
-    return
+    return true
   }
   if (
     shouldMarkBoundaryGesture({
@@ -136,7 +136,9 @@ const markBoundaryGesture = (input: {
     })
   ) {
     input.onMarkScrollGesture(input.root)
+    return true
   }
+  return false
 }
 
 function TimelineThinkingRow(props: {
@@ -313,6 +315,7 @@ export function MessageTimeline(props: {
   setHistoryAnchor?: (handlers: { capture: () => void; restore: (done: boolean) => void }) => void
 }) {
   let touchGesture: number | undefined
+  let pointerGesture: { id: number; y: number } | undefined
 
   const navigate = useNavigate()
   const serverSDK = useServerSDK()
@@ -584,7 +587,12 @@ export function MessageTimeline(props: {
       return !props.userScrolled()
     },
     get scrollEndThreshold() {
-      return props.userScrolled() ? 1 : 80
+      // Once the user has left the end, no resize may re-anchor to it. A
+      // threshold of 1 still matches distance 0, so a measurement landing
+      // before the gesture's first scroll event rewrites the viewport back to
+      // the end; the next scroll event reports no movement and follow never
+      // releases ("restore, then it scrolls back irremediably").
+      return props.userScrolled() ? -1 : 80
     },
     get scrollMargin() {
       return headerScrollMargin()
@@ -778,12 +786,22 @@ export function MessageTimeline(props: {
     const delta = prev - next
     if (!delta) return
 
-    markBoundaryGesture({
+    const attributed = markBoundaryGesture({
       root: event.currentTarget,
       target: event.target,
       delta,
       onMarkScrollGesture: props.onMarkScrollGesture,
     })
+    // Finger moving down drags the content down, which reads back through
+    // history (delta < 0 on the scroll axis). End-follow must stop on the
+    // input itself: while content grows, the follow write lands in the same
+    // frame as the user's scroll, so the scroll event can report no backward
+    // delta at all and the gesture would be swallowed forever (the restore
+    // report: "scrolls back to the end irremediably").
+    if (attributed && delta < 0) {
+      scrollDirection = "backward"
+      props.onUserScrollUp()
+    }
   }
 
   const handleListTouchEnd = () => {
@@ -792,12 +810,29 @@ export function MessageTimeline(props: {
 
   const handleListPointerDown = (event: PointerEvent & { currentTarget: HTMLDivElement }) => {
     if (!prependLoading) clearPrependAnchor()
+    pointerGesture = { id: event.pointerId, y: event.clientY }
     props.onMarkScrollGesture(event.target)
   }
 
   const handleListPointerMove = (event: PointerEvent) => {
-    if (event.buttons !== 1) return
+    if (event.buttons !== 1) {
+      pointerGesture = undefined
+      return
+    }
     props.onMarkScrollGesture(event.target)
+    const previous = pointerGesture
+    pointerGesture = { id: event.pointerId, y: event.clientY }
+    // Same input-side stop as touch: a dragged scrollbar/selection that moves
+    // up leaves follow before any scroll event can be swallowed by a growth
+    // write in the same frame.
+    if (
+      previous?.id === event.pointerId &&
+      event.pointerType !== "touch" &&
+      event.clientY < previous.y - 2
+    ) {
+      scrollDirection = "backward"
+      props.onUserScrollUp()
+    }
   }
 
   const handleListKeyDown = (event: KeyboardEvent & { currentTarget: HTMLDivElement }) => {
@@ -807,6 +842,12 @@ export function MessageTimeline(props: {
     if (scrollKeyOwner(event.currentTarget, event.target, key) !== event.currentTarget) return
     if (!prependLoading) clearPrependAnchor()
     props.onMarkScrollGesture(event.currentTarget)
+    // Keyboard scrolling is animated (`smooth`); follow writes during the
+    // animation would cancel it. Leave follow on the key itself.
+    if (key === "up" || key === "page-up" || key === "home") {
+      scrollDirection = "backward"
+      props.onUserScrollUp()
+    }
   }
 
   // A reconnect resync replaces rows and dumps coalesced updates; the layout

@@ -122,17 +122,31 @@ export function createAutoScroll(options: AutoScrollOptions) {
     stop()
   }
 
+  let lastDistance: number | undefined
+  let lastTop: number | undefined
   const handleScroll = () => {
     const el = store.scrollRef
     if (!el) return
+    const previousDistance = lastDistance
+    const previousTop = lastTop
+    lastDistance = distanceFromBottom(el)
+    lastTop = el.scrollTop
 
     if (!canScroll(el)) {
       if (store.userScrolled) setStore("userScrolled", false)
       return
     }
 
-    if (distanceFromBottom(el) < threshold()) {
-      if (store.userScrolled) setStore("userScrolled", false)
+    if (lastDistance < threshold()) {
+      // Re-engage follow only when the viewport arrived at the end: it either
+      // crossed into the band from above, or moved toward the end since the
+      // last event. An upward drag that has only moved a few pixels stays
+      // inside the band; resetting there re-arms follow on top of the drag and
+      // a slow drag is pinned to the end for as long as content keeps growing
+      // — the "restore, then it scrolls back irremediably" report.
+      const arrived = previousDistance !== undefined && previousDistance >= threshold()
+      const towardEnd = previousTop !== undefined && el.scrollTop > previousTop
+      if (store.userScrolled && (arrived || towardEnd)) setStore("userScrolled", false)
       return
     }
 

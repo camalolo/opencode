@@ -98,6 +98,10 @@ export async function setupTimeline(
     deviceScaleFactor?: number
     seedHistory?: boolean
     protocol?: "v1" | "v2"
+    // Serves the message list as a paginated history (newest page first, with a
+    // cursor) so the cold mount loads older turns through `fill`/`loadOlder`
+    // exactly like a restored long session. `delayMs` delays older pages.
+    historyPages?: { size: number; delayMs?: number }
   } = {},
 ) {
   const sessions = input.sessions ?? [session()]
@@ -121,9 +125,25 @@ export async function setupTimeline(
     provider: provider(),
     sessions,
     sessionStatus: { [sessionID]: initialStatus },
-    pageMessages: () => ({
-      items: messages,
-    }),
+    pageMessages: input.historyPages
+      ? (_sessionId, limit, before) => {
+          const pageSize = Math.min(limit, input.historyPages!.size)
+          const end = before ? Number(before) : messages.length
+          const start = Math.max(0, end - pageSize)
+          return {
+            items: messages.slice(start, end),
+            cursor: start > 0 ? String(start) : undefined,
+          }
+        }
+      : () => ({
+          items: messages,
+        }),
+    beforeMessagesResponse: input.historyPages?.delayMs
+      ? async ({ before }) => {
+          if (!before) return
+          await new Promise((resolve) => setTimeout(resolve, input.historyPages!.delayMs))
+        }
+      : undefined,
   })
   await page.addInitScript((settings) => {
     localStorage.setItem(
