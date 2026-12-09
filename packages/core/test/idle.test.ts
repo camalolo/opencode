@@ -6,13 +6,11 @@ import { Idle } from "../src/idle"
 // governor reads these lazily, so runtime env works even though other test
 // files may have imported the module first.
 const IDLE_AFTER_MS = 60
-const QUIET_AFTER_MS = 150
 const PACE_MS = 1_000
 const SLICE_MS = 100
 
 const env = {
   OPENCODE_IDLE_AFTER_MS: String(IDLE_AFTER_MS),
-  OPENCODE_QUIET_AFTER_MS: String(QUIET_AFTER_MS),
   OPENCODE_IDLE_PACE_MS: String(PACE_MS),
   OPENCODE_IDLE_SLICE_MS: String(SLICE_MS),
 }
@@ -56,11 +54,10 @@ describe("Idle", () => {
     expect(Idle.idle()).toBe(true)
   })
 
-  test("clients use the long quiet grace", async () => {
+  test("an attached client does not pin the fast pace past the grace", async () => {
     Idle.clientInc()
-    await sleep(IDLE_AFTER_MS + 50)
     expect(Idle.idle()).toBe(false)
-    await sleep(QUIET_AFTER_MS)
+    await sleep(IDLE_AFTER_MS + 50)
     expect(Idle.idle()).toBe(true)
     Idle.clientDec()
     expect(Idle.idle()).toBe(false)

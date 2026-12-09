@@ -46,9 +46,6 @@ export const Flag = {
   get OPENCODE_IDLE_AFTER_MS() {
     return durationMs("OPENCODE_IDLE_AFTER_MS")
   },
-  get OPENCODE_QUIET_AFTER_MS() {
-    return durationMs("OPENCODE_QUIET_AFTER_MS")
-  },
   get OPENCODE_IDLE_PACE_MS() {
     return durationMs("OPENCODE_IDLE_PACE_MS")
   },

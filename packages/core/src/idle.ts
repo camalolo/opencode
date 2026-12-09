@@ -22,8 +22,9 @@ import { Flag } from "./flag/flag"
  * - client counting - open SSE event streams and websockets.
  * - drain counting - active session executions pin the fast pace.
  *
- * Two idle tiers: no clients at all for a short grace, or clients attached
- * but nothing happening for a long grace.
+ * One grace for every case: after 2 minutes without a mark and with no drain
+ * running, loops stretch. A merely attached client (parked tab) must not keep
+ * them fast.
  */
 
 const state = { clients: 0, drains: 0, lastActivity: Date.now() }
@@ -56,10 +57,7 @@ export const drainDec = () => {
 export const idle = () => {
   if (Flag.OPENCODE_IDLE_DISABLE) return false
   if (state.drains > 0) return false
-  const quietFor = Date.now() - state.lastActivity
-  const idleAfter = Flag.OPENCODE_IDLE_AFTER_MS ?? 120_000
-  const quietAfter = Flag.OPENCODE_QUIET_AFTER_MS ?? 600_000
-  return state.clients > 0 ? quietFor >= quietAfter : quietFor >= idleAfter
+  return Date.now() - state.lastActivity >= (Flag.OPENCODE_IDLE_AFTER_MS ?? 120_000)
 }
 
 /**
