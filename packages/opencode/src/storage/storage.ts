@@ -189,10 +189,6 @@ const MIGRATIONS: Migration[] = [
       if (Option.isNone(session)) continue
       const diffs = session.value.summary.diffs
       yield* fs.writeWithDirs(
-        path.join(dir, "session_diff", session.value.id + ".json"),
-        JSON.stringify(diffs, null, 2),
-      )
-      yield* fs.writeWithDirs(
         path.join(dir, "session", session.value.projectID, session.value.id + ".json"),
         JSON.stringify(
           {
@@ -207,6 +203,11 @@ const MIGRATIONS: Migration[] = [
         ),
       )
     }
+  }),
+  Effect.fn("Storage.migration.3")(function* (dir: string, fs: FSUtil.Interface) {
+    // session_diff files were a derived, write-only mirror of per-message diffs.
+    // The database is the store of record and nothing reads these files anymore.
+    yield* fs.remove(path.join(dir, "session_diff"), { recursive: true, force: true })
   }),
 ]
 

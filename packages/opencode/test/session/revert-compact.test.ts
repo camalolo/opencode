@@ -5,11 +5,11 @@ import { SessionProjector } from "@opencode-ai/core/session/projector"
 import fs from "fs/promises"
 import path from "path"
 import { CrossSpawnSpawner } from "@opencode-ai/core/cross-spawn-spawner"
+import { Global } from "@opencode-ai/core/global"
 import { Effect } from "effect"
 import { Session } from "@/session/session"
 
 import { SessionRevert } from "../../src/session/revert"
-import { MessageV2 } from "../../src/session/message-v2"
 import { Snapshot } from "../../src/snapshot"
 import { MessageID, PartID, SessionID } from "../../src/session/schema"
 import { provideTmpdirInstance } from "../fixture/fixture"
@@ -676,6 +676,29 @@ describe("revert + compact workflow", () => {
           })
           expect((yield* session.get(sid)).revert).toBeUndefined()
           expect(yield* read(path.join(dir, "a.txt"))).toBe("a3")
+        }),
+      { git: true },
+    ),
+  )
+
+  it.live(
+    "revert does not write a legacy session_diff file",
+    provideTmpdirInstance(
+      () =>
+        Effect.gen(function* () {
+          const session = yield* Session.Service
+          const revert = yield* SessionRevert.Service
+
+          const info = yield* session.create({})
+          const u = yield* user(info.id)
+          yield* text(info.id, u.id, "hello")
+
+          yield* revert.revert({ sessionID: info.id, messageID: u.id })
+
+          const legacy = path.join(Global.Path.data, "storage", "session_diff", info.id + ".json")
+          expect(yield* Effect.promise(() => fs.access(legacy).then(() => true, () => false))).toBe(false)
+
+          yield* session.remove(info.id)
         }),
       { git: true },
     ),

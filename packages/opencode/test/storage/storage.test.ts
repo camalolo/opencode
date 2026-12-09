@@ -4,7 +4,6 @@ import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 import { Effect, Exit, Layer } from "effect"
 import { FSUtil } from "@opencode-ai/core/fs-util"
 import { CrossSpawnSpawner } from "@opencode-ai/core/cross-spawn-spawner"
-import { Git } from "../../src/git"
 import { Global } from "@opencode-ai/core/global"
 import { Storage } from "@/storage/storage"
 import { tmpdirScoped } from "../fixture/fixture"
@@ -46,7 +45,7 @@ function remappedFs(root: string) {
         readJson: (file) => fs.readJson(remap(root, file)),
         writeWithDirs: (file, content, mode) => fs.writeWithDirs(remap(root, file), content, mode),
         readFileString: (file) => fs.readFileString(remap(root, file)),
-        remove: (file) => fs.remove(remap(root, file)),
+        remove: (file, options) => fs.remove(remap(root, file), options),
         glob: (pattern, options) =>
           fs.glob(pattern, options?.cwd ? { ...options, cwd: remap(root, options.cwd) } : options),
       })
@@ -64,7 +63,7 @@ describe("Storage", () => {
   it.live("round-trips JSON content", () =>
     Effect.gen(function* () {
       const { root, svc } = yield* scope()
-      const key = [...root, "session_diff", "roundtrip"]
+      const key = [...root, "diffs", "roundtrip"]
       const value = [{ file: "a.ts", additions: 2, deletions: 1 }]
 
       yield* svc.write(key, value)
@@ -190,7 +189,7 @@ describe("Storage", () => {
     }),
   )
 
-  it.live("migration 2 runs when marker contents are invalid", () =>
+  it.live("migrations run when marker contents are invalid", () =>
     Effect.gen(function* () {
       const fs = yield* FSUtil.Service
       const tmp = yield* tmpdirScoped()
@@ -210,11 +209,15 @@ describe("Storage", () => {
           summary: { diffs },
         }),
       )
+      // Legacy session-level diff files are dead; migration 3 removes leftovers.
+      yield* fs.writeWithDirs(
+        path.join(storage, "session_diff", "ses_stale.json"),
+        JSON.stringify([{ additions: 9, deletions: 9 }]),
+      )
 
       yield* Effect.gen(function* () {
         const svc = yield* Storage.Service
-        expect(yield* svc.list(["session_diff"])).toEqual([["session_diff", "ses_test"]])
-        expect(yield* svc.read<typeof diffs>(["session_diff", "ses_test"])).toEqual(diffs)
+        expect(yield* svc.list(["session_diff"])).toEqual([])
         expect(
           yield* svc.read<{
             id: string
@@ -230,7 +233,8 @@ describe("Storage", () => {
         })
       }).pipe(Effect.provide(remappedStorage(tmp)))
 
-      expect(yield* fs.readFileString(path.join(storage, "migration"))).toBe("2")
+      expect(Exit.isFailure(yield* fs.access(path.join(storage, "session_diff")).pipe(Effect.exit))).toBe(true)
+      expect(yield* fs.readFileString(path.join(storage, "migration"))).toBe("3")
     }),
   )
 
@@ -272,7 +276,7 @@ describe("Storage", () => {
         })
       }).pipe(Effect.provide(remappedStorage(tmp)))
 
-      expect(yield* fs.readFileString(path.join(storage, "migration"))).toBe("2")
+      expect(yield* fs.readFileString(path.join(storage, "migration"))).toBe("3")
     }),
   )
 
