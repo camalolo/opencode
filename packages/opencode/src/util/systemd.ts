@@ -1,3 +1,5 @@
+import fs from "node:fs"
+
 // Run one command inside a transient systemd user scope so its memory is
 // accounted and capped separately from the opencode service. Scopes are
 // siblings of opencode.service, so a runaway child cannot consume the
@@ -15,9 +17,18 @@ export function scope(input: {
   properties: string[]
   disabled?: boolean
   collect?: boolean
+  bindToOwner?: boolean
 }): Scope | undefined {
   if (input.disabled) return undefined
-  if (!available(input.properties)) return undefined
+  const properties = [...input.properties]
+  // A scope is a sibling of the server's own unit, so nothing stops it when the
+  // server dies. BindsTo makes systemd stop it when the owning unit stops —
+  // crash, SIGKILL or `systemctl restart` included — without the restart
+  // propagation PartOf would add. Callers that can leave durable work behind
+  // (e.g. background jobs from the shell tool) must not opt in.
+  const owner = input.bindToOwner ? ownerUnit() : undefined
+  if (owner) properties.push(`BindsTo=${owner}`)
+  if (!available(properties)) return undefined
   const unit = `${input.prefix}-${crypto.randomUUID()}`
   return {
     unit,
@@ -27,12 +38,35 @@ export function scope(input: {
       "--quiet",
       "--scope",
       ...(input.collect ? ["--collect"] : []),
-      ...input.properties.flatMap((property) => ["-p", property]),
+      ...properties.flatMap((property) => ["-p", property]),
       "--unit",
       unit,
       "--",
     ],
   }
+}
+
+// The .service unit this process lives under (e.g. `opencode.service`). The
+// user manager is excluded so terminal/dev launches stay unbound; binding to
+// it would only fire at logout, after opencode is already gone.
+function ownerUnit() {
+  if (process.platform !== "linux") return undefined
+  try {
+    return unitFromCgroup(fs.readFileSync("/proc/self/cgroup", "utf8"))
+  } catch {
+    // no /proc access — fail open, spawn without a binding
+    return undefined
+  }
+}
+
+export function unitFromCgroup(content: string) {
+  const components = content.split("\n").flatMap((line) => line.slice(line.lastIndexOf(":") + 1).split("/"))
+  for (let index = components.length - 1; index >= 0; index--) {
+    const name = components[index]
+    if (!name.endsWith(".service") || name.startsWith("user@")) continue
+    return name
+  }
+  return undefined
 }
 
 // Fire-and-forget cleanup for aborted commands: systemd stops every process

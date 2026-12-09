@@ -29,6 +29,9 @@ function route(cmd: string, args: string[]): [string, string[]] {
 // (tsserver, tsgolint) inherit the scope, so wrapper daemons like
 // `oxlint --lsp` are covered too. CPUWeight=50 makes a busy server (tsserver
 // re-analyzing after every edit) yield CPU to foreground builds and lint runs.
+// BindsTo ties the scope to the server unit, so a restart/crash can no longer
+// leave an LSP analyzing (and burning CPU on) a project forever — an LSP is
+// disposable state and the next touched file respawns it.
 // Fail-open: without a usable user systemd (desktops, containers) we spawn
 // exactly as before — LSPs must work everywhere.
 function lspScope() {
@@ -36,6 +39,7 @@ function lspScope() {
     prefix: "opencode-lsp",
     properties: ["MemoryMax=4G", "MemoryHigh=3G", "MemorySwapMax=1G", "CPUWeight=50"],
     disabled: process.env.OPENCODE_LSP_NO_SCOPE === "1",
+    bindToOwner: true,
   })
 }
 
