@@ -60,13 +60,8 @@ export const idle = () => {
   return Date.now() - state.lastActivity >= (Flag.OPENCODE_IDLE_AFTER_MS ?? 120_000)
 }
 
-/**
- * True while at least one session execution (drain) is running. Unlike
- * mark-based activity this cannot be pinned by UI reconnects, deploy polling
- * or background event publication, so it is the signal for work that should
- * run at full speed only while a session is actually executing (CPU sampling).
- */
-export const busy = () => state.drains > 0
+/** True when real work marked the governor within the last `withinMs`. */
+export const active = (withinMs: number) => Date.now() - state.lastActivity < withinMs
 
 /**
  * Extra sleep for a background loop whose fast cadence is `fast` (its

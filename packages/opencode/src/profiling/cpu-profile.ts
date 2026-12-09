@@ -19,13 +19,13 @@ import { join } from "node:path"
  * home — each sample that lands on running JS walks a deep server stack
  * (~10-20ms on these cores), so cost tracks attempts, not wakeups. Re-calling
  * `startSamplingProfiler()` retunes the cadence in place (dropping undrained
- * samples), so the profiler follows session drains (`Idle.busy()`): full 1ms
- * cadence while a session executes and for the first minutes after boot, one
- * sample every IDLE_INTERVAL_S (~0.1%) otherwise. It deliberately does not
- * follow mark-based activity: UI reconnects/resyncs, deploy polling and
- * background event publication all call `Idle.mark()`, which would keep
- * mark-based sampling at full rate forever. Each window keeps a single
- * cadence; a retune flushes the current bucket first.
+ * samples), so the profiler follows mark-based activity (`Idle.active()`):
+ * full 1ms cadence while requests and events keep marking (a working session
+ * streams parts continuously) and for the first minutes after boot, one
+ * sample every IDLE_INTERVAL_S (~0.1%) otherwise. Drains are not a usable
+ * signal here: production prompts run the legacy SessionPrompt loop, so
+ * `Idle.drainInc()` (V2 execution only) never fires. Each window keeps a
+ * single cadence; a retune flushes the current bucket first.
  *
  * Enabled only when OPENCODE_CPU_PROFILE_DIR is set. Each window is written as
  * one JSON file with self/total sample counts per function and the hottest
@@ -45,6 +45,8 @@ const IDLE_INTERVAL_S = 5
 const BOOT_GRACE_MS = 5 * 60_000
 /** Seconds between samples while sessions are working. */
 const ACTIVE_INTERVAL_S = 0.001
+/** Sampling stays at full rate this long after the last marked activity. */
+const ACTIVE_AFTER_MARK_MS = 60_000
 
 const UNKNOWN_LINE = 4294967295
 
@@ -278,7 +280,9 @@ async function run(directory: string, windowMs: number, options: { keepDays: num
     void (async () => {
       try {
         aggregate(bucket, jsc.samplingProfilerStackTraces())
-        const want = cadence(!Idle.busy() && Date.now() - startedAt >= BOOT_GRACE_MS)
+        const want = cadence(
+          !Idle.active(ACTIVE_AFTER_MARK_MS) && Date.now() - startedAt >= BOOT_GRACE_MS,
+        )
         if (want !== interval) {
           // Retuning drops undrained samples, so flush what the old cadence
           // collected; a window then reports a single interval.

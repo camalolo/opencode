@@ -90,6 +90,14 @@ describe("Idle", () => {
     expect(took).toBeLessThan(PACE_MS + SLICE_MS + 100)
   })
 
+  test("active sees marks within its window", async () => {
+    Idle.mark()
+    expect(Idle.active(1_000)).toBe(true)
+    expect(Idle.active(0)).toBe(false)
+    await sleep(IDLE_AFTER_MS + 50)
+    expect(Idle.active(IDLE_AFTER_MS)).toBe(false)
+  })
+
   test("client and drain counters saturate at zero", () => {
     Idle.clientDec()
     Idle.drainDec()
