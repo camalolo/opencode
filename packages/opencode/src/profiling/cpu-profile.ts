@@ -19,10 +19,13 @@ import { join } from "node:path"
  * home — each sample that lands on running JS walks a deep server stack
  * (~10-20ms on these cores), so cost tracks attempts, not wakeups. Re-calling
  * `startSamplingProfiler()` retunes the cadence in place (dropping undrained
- * samples), so the profiler follows `Idle.quiet()`: full 1ms cadence while a
- * session runs, one sample every IDLE_INTERVAL_S (~0.1%) once nothing has
- * happened for the short grace. Each window keeps a single cadence; a retune
- * flushes the current bucket first.
+ * samples), so the profiler follows session drains (`Idle.busy()`): full 1ms
+ * cadence while a session executes and for the first minutes after boot, one
+ * sample every IDLE_INTERVAL_S (~0.1%) otherwise. It deliberately does not
+ * follow mark-based activity: UI reconnects/resyncs, deploy polling and
+ * background event publication all call `Idle.mark()`, which would keep
+ * mark-based sampling at full rate forever. Each window keeps a single
+ * cadence; a retune flushes the current bucket first.
  *
  * Enabled only when OPENCODE_CPU_PROFILE_DIR is set. Each window is written as
  * one JSON file with self/total sample counts per function and the hottest
@@ -36,8 +39,10 @@ const DEFAULT_WINDOW_MS = 15 * 60_000
 const DEFAULT_KEEP_DAYS = 14
 const DEFAULT_MAX_BYTES = 256 * 1024 * 1024
 
-/** Seconds between samples while the process is quiet (one sample every 5s). */
+/** Seconds between samples while no session is executing (one sample every 5s). */
 const IDLE_INTERVAL_S = 5
+/** Full-rate window after start so boot work (scans, resumed turns) is profiled. */
+const BOOT_GRACE_MS = 5 * 60_000
 /** Seconds between samples while sessions are working. */
 const ACTIVE_INTERVAL_S = 0.001
 
@@ -263,7 +268,8 @@ async function run(directory: string, windowMs: number, options: { keepDays: num
     `[cpu-profile] sampling to ${directory} (window ${windowMs / 1000}s, keep ${options.keepDays}d, max ${Math.round(options.maxBytes / 1024 / 1024)}MB, idle cadence ${IDLE_INTERVAL_S}s)`,
   )
 
-  let bucket = empty(Date.now(), interval)
+  const startedAt = Date.now()
+  let bucket = empty(startedAt, interval)
   let next = bucket.from + Math.min(FIRST_WINDOW_MS, windowMs)
   let busy = false
   const timer = setInterval(() => {
@@ -272,7 +278,7 @@ async function run(directory: string, windowMs: number, options: { keepDays: num
     void (async () => {
       try {
         aggregate(bucket, jsc.samplingProfilerStackTraces())
-        const want = cadence(Idle.quiet())
+        const want = cadence(!Idle.busy() && Date.now() - startedAt >= BOOT_GRACE_MS)
         if (want !== interval) {
           // Retuning drops undrained samples, so flush what the old cadence
           // collected; a window then reports a single interval.
