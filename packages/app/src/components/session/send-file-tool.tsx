@@ -14,26 +14,41 @@ type SendFileMetadata = {
   download?: boolean
 }
 
-// Navigates straight to the download endpoint so the browser's download
-// manager starts immediately and streams to disk. Buffering through fetch+blob
-// would hold large files in memory with no visible progress until fully
-// downloaded. The endpoint answers with Content-Disposition: attachment, so the
-// download attribute is only a hint; auth rides the ?auth_token= query
-// credential the endpoint accepts (same base64 user:pass format as Basic auth).
+let downloadNonce = 0
+
+// The endpoint answers with Content-Disposition: attachment, so the download
+// attribute is only a hint; auth rides the ?auth_token= query credential the
+// endpoint accepts (same base64 user:pass format as Basic auth).
+export function sendFileDownloadUrl(input: {
+  server: { url: string; username?: string; password?: string }
+  directory: string
+  path: string
+}) {
+  const url = new URL("/file/download", input.server.url)
+  url.searchParams.set("directory", input.directory)
+  url.searchParams.set("path", input.path)
+  // Unique per request so a repeat download of the same file is not mistaken
+  // for the previous one; browsers can suppress a second navigation to an
+  // already-downloaded URL. The server ignores unknown query params.
+  url.searchParams.set("nonce", `${Date.now().toString(36)}${(downloadNonce++).toString(36)}`)
+  if (input.server.password) {
+    url.searchParams.set("auth_token", btoa(`${input.server.username ?? "opencode"}:${input.server.password}`))
+  }
+  return url.toString()
+}
+
+// Programmatic download used for the auto-download on completion, where no user
+// gesture is available. Explicit clicks render a real anchor instead: browsers
+// can treat a script-triggered click as an automatic download and suppress
+// repeat downloads, while a real navigation is always honoured.
 export function downloadSendFile(input: {
   server: { url: string; username?: string; password?: string }
   directory: string
   path: string
   filename: string
 }) {
-  const url = new URL("/file/download", input.server.url)
-  url.searchParams.set("directory", input.directory)
-  url.searchParams.set("path", input.path)
-  if (input.server.password) {
-    url.searchParams.set("auth_token", btoa(`${input.server.username ?? "opencode"}:${input.server.password}`))
-  }
   const anchor = document.createElement("a")
-  anchor.href = url.toString()
+  anchor.href = sendFileDownloadUrl(input)
   anchor.download = input.filename
   document.body.appendChild(anchor)
   anchor.click()
@@ -60,16 +75,15 @@ export function SendFileTool(props: ToolProps) {
     () => props.status === "completed" && metadata().download === true && !!metadata().path && !!metadata().filename,
   )
 
-  const download = () => {
+  const href = createMemo(() => {
     const meta = metadata()
-    if (!meta.path || !meta.filename) return
-    downloadSendFile({
+    if (!meta.path) return undefined
+    return sendFileDownloadUrl({
       server: serverSDK().server.http,
       directory: sdk().directory,
       path: meta.path,
-      filename: meta.filename,
     })
-  }
+  })
 
   const label = createMemo(() => {
     const meta = metadata()
@@ -80,7 +94,13 @@ export function SendFileTool(props: ToolProps) {
 
   return (
     <Show when={ready()} fallback={<GenericTool tool={props.tool} status={props.status} input={props.input} />}>
-      <AttachmentCardV2 title={metadata().filename ?? ""} hover={metadata().path} clickable onClick={() => download()}>
+      <AttachmentCardV2
+        href={href()}
+        download={metadata().filename}
+        title={metadata().filename ?? ""}
+        hover={metadata().path}
+        clickable
+      >
         {label()}
       </AttachmentCardV2>
     </Show>

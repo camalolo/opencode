@@ -1,4 +1,5 @@
 import type { JSX } from "solid-js"
+import { Dynamic } from "solid-js/web"
 import "./attachment-card-v2.css"
 
 /** Shared 160px two-line card used by v2 file and comment attachments in the composer and timeline. */
@@ -10,15 +11,21 @@ export function AttachmentCardV2(props: {
   surface?: "base"
   /** native title attribute */
   hover?: string
+  /** render the card as a link (real user-gesture navigation, needed for repeat downloads) */
+  href?: string
+  download?: string
   titleRef?: (element: HTMLSpanElement) => void
   onClick?: () => void
   children: JSX.Element
 }) {
   return (
-    <div
+    <Dynamic
+      component={props.href ? "a" : "div"}
+      href={props.href}
+      download={props.download}
       data-component="attachment-card-v2"
       data-active={props.active ? "true" : undefined}
-      data-clickable={props.clickable ? "true" : undefined}
+      data-clickable={props.clickable || props.href ? "true" : undefined}
       data-wide={props.wide ? "true" : undefined}
       data-surface={props.surface}
       title={props.hover}
@@ -28,6 +35,6 @@ export function AttachmentCardV2(props: {
         {props.title}
       </span>
       <span data-slot="attachment-card-v2-subtitle">{props.children}</span>
-    </div>
+    </Dynamic>
   )
 }
