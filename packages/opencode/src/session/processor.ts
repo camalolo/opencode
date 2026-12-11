@@ -126,11 +126,13 @@ const layer = Layer.effect(
       // Tools report progress metadata per output chunk; persisting each chunk
       // costs a durable journal row plus a part rewrite, so chatty commands
       // were writing hundreds of rows per second for cosmetic live output.
-      // Persist at most once per window; the terminal transitions below always
-      // write the final state unthrottled, so nothing but intermediate frames
-      // is ever dropped.
+      // Persist at most once per window and schedule a trailing flush for the
+      // last frame in it, so a command that prints and then goes quiet still
+      // shows its final progress. Terminal transitions always write the final
+      // state unthrottled.
       const METADATA_FLUSH_MS = 250
       const metadataPersistedAt = new Map<string, number>()
+      const metadataFlushScheduled = new Set<string>()
 
       // Text/reasoning deltas are only UI frames: the accumulated part text is
       // written by the terminal part update, so publishing one event per
@@ -210,11 +212,31 @@ const layer = Layer.effect(
         if (!match) return undefined
         const part = update(match.part)
         const now = Date.now()
-        if (now - (metadataPersistedAt.get(toolCallID) ?? 0) >= METADATA_FLUSH_MS) {
+        const persistedAt = metadataPersistedAt.get(toolCallID) ?? 0
+        ctx.toolcalls[toolCallID] = { ...match.call, part }
+        if (now - persistedAt >= METADATA_FLUSH_MS) {
           metadataPersistedAt.set(toolCallID, now)
           yield* session.updatePart(part)
+          return part
         }
-        ctx.toolcalls[toolCallID] = { ...match.call, part }
+        // A frame inside the throttle window may be the last one if the tool
+        // goes quiet (a command that prints its output and then blocks), so
+        // flush it once the window closes instead of waiting for a next frame.
+        if (!metadataFlushScheduled.has(toolCallID)) {
+          metadataFlushScheduled.add(toolCallID)
+          yield* Effect.sleep(`${persistedAt + METADATA_FLUSH_MS - now} millis`).pipe(
+            Effect.andThen(
+              Effect.suspend(() => {
+                metadataFlushScheduled.delete(toolCallID)
+                const current = ctx.toolcalls[toolCallID]
+                if (!current || current.part.state.status !== "running") return Effect.void
+                metadataPersistedAt.set(toolCallID, Date.now())
+                return session.updatePart(current.part).pipe(Effect.asVoid)
+              }),
+            ),
+            Effect.forkIn(scope),
+          )
+        }
         return part
       })
 

@@ -362,32 +362,44 @@ function wrapSSE(res: Response, ms: number, ctl: AbortController) {
   const reader = res.body.getReader()
   const body = new ReadableStream<Uint8Array>({
     async pull(ctrl) {
-      const part = await new Promise<Awaited<ReturnType<typeof reader.read>>>((resolve, reject) => {
-        const id = setTimeout(() => {
-          const err = new ProviderError.ResponseStreamError("SSE read timed out")
-          ctl.abort(err)
-          void reader.cancel(err)
-          reject(err)
-        }, ms)
+      // Resolve (never reject) the pending read: the abort tears the response
+      // down, so the consumer may cancel this stream before the pull settles,
+      // and a rejected pull would then surface as an unhandled rejection.
+      // Erroring the controller makes the failure observable to a live reader.
+      const part = await new Promise<{ part: Awaited<ReturnType<typeof reader.read>> } | { error: unknown }>(
+        (resolve) => {
+          const id = setTimeout(() => {
+            const err = new ProviderError.ResponseStreamError("SSE read timed out")
+            ctl.abort(err)
+            // cancelling the reader releases the socket; its promise may reject
+            // once the abort tears the body down, and nothing else observes it
+            void reader.cancel(err).catch(() => {})
+            resolve({ error: err })
+          }, ms)
 
-        reader.read().then(
-          (part) => {
-            clearTimeout(id)
-            resolve(part)
-          },
-          (err) => {
-            clearTimeout(id)
-            reject(err)
-          },
-        )
-      })
+          reader.read().then(
+            (part) => {
+              clearTimeout(id)
+              resolve({ part })
+            },
+            (err) => {
+              clearTimeout(id)
+              resolve({ error: err })
+            },
+          )
+        },
+      )
 
-      if (part.done) {
+      if ("error" in part) {
+        ctrl.error(part.error)
+        return
+      }
+      if (part.part.done) {
         ctrl.close()
         return
       }
 
-      ctrl.enqueue(part.value)
+      ctrl.enqueue(part.part.value)
     },
     async cancel(reason) {
       ctl.abort(reason)
