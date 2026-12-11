@@ -289,6 +289,10 @@ async function run(directory: string, windowMs: number, options: { keepDays: num
           if (bucket.samples > 0) await write(directory, bucket, options)
           bucket = empty(Date.now(), want)
           jsc.startSamplingProfiler(undefined, Math.round(want * 1_000_000))
+          // Samples captured between the drain above and this retune still
+          // carry the old cadence; the retune does not drop them, and the new
+          // bucket would relabel them with the slower interval. Discard.
+          jsc.samplingProfilerStackTraces()
           interval = want
         }
         const boundary = schedule(next, windowMs, Date.now())
@@ -299,6 +303,11 @@ async function run(directory: string, windowMs: number, options: { keepDays: num
       } catch (error) {
         console.warn("[cpu-profile] drain failed:", error instanceof Error ? error.message : error)
       } finally {
+        // Every sample taken since the aggregate above is the drain's own
+        // work (aggregation, serialization, writes): the thread is
+        // single-threaded, so no application code can run concurrently.
+        // Discard it instead of billing the profiler to the application.
+        jsc.samplingProfilerStackTraces()
         busy = false
       }
     })()

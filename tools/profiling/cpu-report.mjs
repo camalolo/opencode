@@ -27,6 +27,9 @@ const functions = new Map()
 const stacks = new Map()
 let files = 0
 let samples = 0
+let cpuMs = 0
+let fastMs = 0
+let slowMs = 0
 let intervalMs = 1
 let start = Infinity
 let end = -Infinity
@@ -46,16 +49,29 @@ for (const name of names) {
   intervalMs = data.intervalMs || intervalMs
   start = Math.min(start, Number.isFinite(from) ? from : start)
   end = Math.max(end, Number.isFinite(to) ? to : end)
+  // Cadence is adaptive, so every window carries its own interval; weight its
+  // samples by that. Clamp at the wall span: a cadence switch can relabel a
+  // handful of transition samples with the new, slower interval.
+  const iv = data.intervalMs || 1
+  const wall = Number.isFinite(from) && Number.isFinite(to) ? Math.max(to - from, 1) : Infinity
+  const scale = Math.min(1, wall / Math.max((data.samples || 0) * iv, 1))
+  const ms = (data.samples || 0) * iv * scale
+  cpuMs += ms
+  if (iv <= 10) fastMs += ms
+  else slowMs += ms
   for (const fn of data.functions || []) {
     const key = `${fn.name}\t${fn.url}\t${fn.line}`
-    const known = functions.get(key) || { ...fn, self: 0, total: 0, windows: 0 }
+    const known = functions.get(key) || { ...fn, self: 0, total: 0, windows: 0, selfMs: 0, totalMs: 0 }
     known.self += fn.self
     known.total += fn.total
+    known.selfMs += fn.self * iv * scale
+    known.totalMs += fn.total * iv * scale
     known.windows++
     functions.set(key, known)
   }
   for (const item of data.stacks || []) {
-    stacks.set(item.stack, (stacks.get(item.stack) || 0) + item.samples)
+    const known = stacks.get(item.stack) || 0
+    stacks.set(item.stack, known + item.samples * iv * scale)
   }
 }
 
@@ -64,11 +80,14 @@ if (files === 0) {
   process.exit(0)
 }
 
-const cpuMs = samples * intervalMs
 const spanMs = Math.max(1, end - start)
 console.log(`== ${dir}`)
 console.log(
   `   ${files} windows, ${samples} samples (${(cpuMs / 1000).toFixed(0)}s CPU) over ${(spanMs / 3_600_000).toFixed(1)}h`,
+)
+console.log(
+  `   active cadence: ${(fastMs / 1000).toFixed(0)}s | idle cadence: ${(slowMs / 1000).toFixed(0)}s ` +
+    "(coarse: one idle sample stands for a whole slow interval, read it as an upper bound)",
 )
 
 console.log("\n   self%     self_s   total_s  windows  function  location")
@@ -87,8 +106,8 @@ for (const fn of rows) {
 }
 
 if (flag("--stacks")) {
-  console.log("\n   stack (outermost > leaf)  samples")
-  for (const [stack, count] of [...stacks.entries()].sort((a, b) => b[1] - a[1]).slice(0, top)) {
-    console.log(String(count).padStart(8), " ", stack)
+  console.log("\n   stack (outermost > leaf)  seconds")
+  for (const [stack, ms] of [...stacks.entries()].sort((a, b) => b[1] - a[1]).slice(0, top)) {
+    console.log((ms / 1000).toFixed(1).padStart(8), " ", stack)
   }
 }
