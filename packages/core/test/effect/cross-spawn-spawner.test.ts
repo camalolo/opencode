@@ -378,6 +378,22 @@ describe("cross-spawn spawner", () => {
 
   describe("Windows-specific", () => {
     fx.effect(
+      "settles the handle for a shell command that exits 1",
+      Effect.gen(function* () {
+        // cross-spawn's Windows ENOENT shim rewrites an "exit" with status 1
+        // into an "error" event and swallows "exit" whenever the shell is
+        // supplied through the spawn options.
+        const handle = (yield* ChildProcessSpawner.ChildProcessSpawner.use((svc) =>
+          svc.spawn(ChildProcess.make("exit 1", [], { shell: true, stdin: "ignore" })),
+        )) as CrossSpawnSpawner.SpawnedHandle
+        const [code] = yield* handle.exited
+        expect(code).toBe(1)
+        expect(yield* handle.exitCode).toBe(ChildProcessSpawner.ExitCode(1))
+      }),
+      10_000,
+    )
+
+    fx.effect(
       "uses shell routing on Windows",
       Effect.gen(function* () {
         if (process.platform !== "win32") return

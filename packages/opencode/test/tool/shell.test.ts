@@ -1226,6 +1226,21 @@ describe("tool.shell abort", () => {
     ),
   )
 
+  it.live(
+    "returns exit code 1",
+    () =>
+      runIn(
+        projectRoot,
+        Effect.gen(function* () {
+          const result = yield* run({
+            command: `exit 1`,
+          })
+          expect(result.metadata.exit).toBe(1)
+        }),
+      ),
+    15_000,
+  )
+
   it.live("streams metadata updates progressively", () =>
     runIn(
       projectRoot,

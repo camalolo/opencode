@@ -285,21 +285,36 @@ export const make = Effect.gen(function* () {
         const signal = Deferred.makeUnsafe<readonly [code: number | null, signal: NodeJS.Signals | null]>()
         const exited = Deferred.makeUnsafe<readonly [code: number | null, signal: NodeJS.Signals | null]>()
         const proc = launch(command.command, command.args, opts)
+        let spawned = false
         let end = false
         let exit: readonly [code: number | null, signal: NodeJS.Signals | null] | undefined
-        proc.on("error", (err) => {
-          resume(Effect.fail(toPlatformError("spawn", err, command)))
-        })
+        const settle = (args: readonly [code: number | null, signal: NodeJS.Signals | null]) => {
+          Deferred.doneUnsafe(exited, Exit.succeed(args))
+          return args
+        }
         proc.on("exit", (...args) => {
           exit = args
-          Deferred.doneUnsafe(exited, Exit.succeed(args))
+          settle(args)
+        })
+        // cross-spawn's Windows ENOENT shim rewrites an "exit" with status 1
+        // into an "error" event and swallows "exit"; the process state already
+        // holds the result, so settle from it instead of waiting for an event
+        // that will never arrive.
+        proc.on("error", (err) => {
+          if (!spawned) {
+            resume(Effect.fail(toPlatformError("spawn", err, command)))
+            return
+          }
+          if (proc.exitCode === null && proc.signalCode === null) return
+          settle([proc.exitCode, proc.signalCode])
         })
         proc.on("close", (...args) => {
           if (end) return
           end = true
-          Deferred.doneUnsafe(signal, Exit.succeed(exit ?? args))
+          Deferred.doneUnsafe(signal, Exit.succeed(exit ?? settle(args)))
         })
         proc.on("spawn", () => {
+          spawned = true
           resume(Effect.succeed([proc, signal, exited]))
         })
         return Effect.sync(() => {
@@ -340,6 +355,17 @@ export const make = Effect.gen(function* () {
       if (proc.kill(signal)) return Effect.void
       return Effect.fail(toPlatformError("kill", new Error("Failed to kill child process"), command))
     })
+
+  // A child may never emit "exit" (cross-spawn's Windows shim rewrites an exit
+  // with status 1 into an "error") and "close" can be delayed while
+  // grandchildren hold the stdio pipes, so waiting for either event unbounded
+  // would wedge the caller. Scope finalizers are uninterruptible, so the wait
+  // after a kill attempt is bounded instead.
+  const waitExit = (exited: ExitSignal): Effect.Effect<void> =>
+    Deferred.await(exited).pipe(
+      Effect.timeoutOrElse({ duration: "5 seconds", orElse: () => Effect.void }),
+      Effect.asVoid,
+    )
 
   const timeout =
     (
@@ -411,14 +437,13 @@ export const make = Effect.gen(function* () {
               const send = (s: NodeJS.Signals) =>
                 Effect.catch(killGroup(command, proc, s), () => killOne(command, proc, s))
               const sig = command.options.killSignal ?? "SIGTERM"
-              const attempt = send(sig).pipe(Effect.andThen(Deferred.await(exited)), Effect.asVoid)
-              const escalated = command.options.forceKillAfter
-                ? Effect.timeoutOrElse(attempt, {
-                    duration: command.options.forceKillAfter,
-                    orElse: () => send("SIGKILL").pipe(Effect.andThen(Deferred.await(exited)), Effect.asVoid),
-                  })
-                : attempt
-              return yield* Effect.ignore(escalated)
+              const attempt = send(sig).pipe(Effect.andThen(waitExit(exited)), Effect.asVoid)
+              return yield* Effect.ignore(
+                Effect.timeoutOrElse(attempt, {
+                  duration: command.options.forceKillAfter ?? "3 seconds",
+                  orElse: () => send("SIGKILL").pipe(Effect.andThen(waitExit(exited)), Effect.asVoid),
+                }),
+              )
             }),
           )
 
@@ -448,11 +473,11 @@ export const make = Effect.gen(function* () {
               const sig = opts?.killSignal ?? "SIGTERM"
               const send = (s: NodeJS.Signals) =>
                 Effect.catch(killGroup(command, proc, s), () => killOne(command, proc, s))
-              const attempt = send(sig).pipe(Effect.andThen(Deferred.await(exited)), Effect.asVoid)
+              const attempt = send(sig).pipe(Effect.andThen(waitExit(exited)), Effect.asVoid)
               if (!opts?.forceKillAfter) return attempt
               return Effect.timeoutOrElse(attempt, {
                 duration: opts.forceKillAfter,
-                orElse: () => send("SIGKILL").pipe(Effect.andThen(Deferred.await(exited)), Effect.asVoid),
+                orElse: () => send("SIGKILL").pipe(Effect.andThen(waitExit(exited)), Effect.asVoid),
               })
             },
             unref: Effect.sync(() => {
