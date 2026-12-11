@@ -24,6 +24,13 @@ exports[`tool parameters JSON Schema (wire shape) bash 1`] = `
       "description": "The command to execute",
       "type": "string",
     },
+    "stallTimeout": {
+      "description": "Optional stall timeout in milliseconds. When set, the command is terminated if it produces no output and its process tree uses no CPU for this long (CPU activity is read from /proc on Linux; elsewhere only output is considered). Use it for commands expected to stream progress so a hung command is stopped before the overall timeout.",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "minimum": -9007199254740991,
+      "type": "integer",
+    },
     "timeout": {
       "description": "Optional timeout in milliseconds",
       "exclusiveMinimum": 0,
@@ -281,6 +288,120 @@ exports[`tool parameters JSON Schema (wire shape) read 1`] = `
 }
 `;
 
+exports[`tool parameters JSON Schema (wire shape) read_session 1`] = `
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "after": {
+      "description": "Start at this 1-based turn number to page through a long transcript.",
+      "type": "number",
+    },
+    "case_sensitive": {
+      "description": "Match case exactly. Defaults to false.",
+      "type": "boolean",
+    },
+    "query": {
+      "description": "Only include turns whose shown content contains this text. With regex: true this is a regular expression.",
+      "type": "string",
+    },
+    "regex": {
+      "description": "Treat query as a regular expression. Defaults to a case-insensitive literal search.",
+      "type": "boolean",
+    },
+    "session_id": {
+      "description": "Session to read, for example an id from search_sessions results. The current session's id is allowed.",
+      "type": "string",
+    },
+    "sources": {
+      "description": "Which content to show: "user" prompts, "assistant" replies, "reasoning", and tool calls/outputs ("tools"). Defaults to user and assistant text.",
+      "items": {
+        "enum": [
+          "user",
+          "assistant",
+          "reasoning",
+          "tools",
+        ],
+        "type": "string",
+      },
+      "type": "array",
+    },
+  },
+  "required": [
+    "session_id",
+  ],
+  "type": "object",
+}
+`;
+
+exports[`tool parameters JSON Schema (wire shape) search_sessions 1`] = `
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "case_sensitive": {
+      "description": "Match case exactly. Defaults to false.",
+      "type": "boolean",
+    },
+    "limit": {
+      "description": "Maximum number of matches to return (default 15, max 50).",
+      "type": "number",
+    },
+    "query": {
+      "description": "Text to look for. With regex: true this is a regular expression.",
+      "type": "string",
+    },
+    "regex": {
+      "description": "Treat query as a regular expression. Defaults to a case-insensitive literal search.",
+      "type": "boolean",
+    },
+    "scope": {
+      "description": ""project" (default) searches sessions of the current project, "global" searches every session.",
+      "enum": [
+        "project",
+        "global",
+      ],
+      "type": "string",
+    },
+    "session_id": {
+      "description": "Only search this session, for example to look deeper after a first search.",
+      "type": "string",
+    },
+    "sources": {
+      "description": "Which transcript content to search: user prompts, assistant replies, reasoning, tool calls and outputs. Defaults to all of them.",
+      "items": {
+        "enum": [
+          "user",
+          "assistant",
+          "reasoning",
+          "tools",
+        ],
+        "type": "string",
+      },
+      "type": "array",
+    },
+  },
+  "required": [
+    "query",
+  ],
+  "type": "object",
+}
+`;
+
+exports[`tool parameters JSON Schema (wire shape) show_image 1`] = `
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "filePath": {
+      "description": "The absolute path to the image file to display",
+      "type": "string",
+    },
+  },
+  "required": [
+    "filePath",
+  ],
+  "type": "object",
+}
+`;
+
 exports[`tool parameters JSON Schema (wire shape) skill 1`] = `
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -460,120 +581,6 @@ exports[`tool parameters JSON Schema (wire shape) write 1`] = `
   "required": [
     "content",
     "filePath",
-  ],
-  "type": "object",
-}
-`;
-
-exports[`tool parameters JSON Schema (wire shape) search_sessions 1`] = `
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "properties": {
-    "case_sensitive": {
-      "description": "Match case exactly. Defaults to false.",
-      "type": "boolean",
-    },
-    "limit": {
-      "description": "Maximum number of matches to return (default 15, max 50).",
-      "type": "number",
-    },
-    "query": {
-      "description": "Text to look for. With regex: true this is a regular expression.",
-      "type": "string",
-    },
-    "regex": {
-      "description": "Treat query as a regular expression. Defaults to a case-insensitive literal search.",
-      "type": "boolean",
-    },
-    "scope": {
-      "description": ""project" (default) searches sessions of the current project, "global" searches every session.",
-      "enum": [
-        "project",
-        "global",
-      ],
-      "type": "string",
-    },
-    "session_id": {
-      "description": "Only search this session, for example to look deeper after a first search.",
-      "type": "string",
-    },
-    "sources": {
-      "description": "Which transcript content to search: user prompts, assistant replies, reasoning, tool calls and outputs. Defaults to all of them.",
-      "items": {
-        "enum": [
-          "user",
-          "assistant",
-          "reasoning",
-          "tools",
-        ],
-        "type": "string",
-      },
-      "type": "array",
-    },
-  },
-  "required": [
-    "query",
-  ],
-  "type": "object",
-}
-`;
-
-exports[`tool parameters JSON Schema (wire shape) show_image 1`] = `
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "properties": {
-    "filePath": {
-      "description": "The absolute path to the image file to display",
-      "type": "string",
-    },
-  },
-  "required": [
-    "filePath",
-  ],
-  "type": "object",
-}
-`;
-
-exports[`tool parameters JSON Schema (wire shape) read_session 1`] = `
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "properties": {
-    "after": {
-      "description": "Start at this 1-based turn number to page through a long transcript.",
-      "type": "number",
-    },
-    "case_sensitive": {
-      "description": "Match case exactly. Defaults to false.",
-      "type": "boolean",
-    },
-    "query": {
-      "description": "Only include turns whose shown content contains this text. With regex: true this is a regular expression.",
-      "type": "string",
-    },
-    "regex": {
-      "description": "Treat query as a regular expression. Defaults to a case-insensitive literal search.",
-      "type": "boolean",
-    },
-    "session_id": {
-      "description": "Session to read, for example an id from search_sessions results. The current session's id is allowed.",
-      "type": "string",
-    },
-    "sources": {
-      "description": "Which content to show: "user" prompts, "assistant" replies, "reasoning", and tool calls/outputs ("tools"). Defaults to user and assistant text.",
-      "items": {
-        "enum": [
-          "user",
-          "assistant",
-          "reasoning",
-          "tools",
-        ],
-        "type": "string",
-      },
-      "type": "array",
-    },
-  },
-  "required": [
-    "session_id",
   ],
   "type": "object",
 }
