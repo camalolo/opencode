@@ -102,7 +102,11 @@ const layer = Layer.effect(
         const referenceDirs = Object.keys(cfg.references ?? cfg.reference ?? {}).length
           ? yield* Effect.gen(function* () {
               yield* (yield* PluginV2.Service).wait(PluginV2.ID.make("core/config-reference"))
-              return (yield* (yield* Reference.Service).list()).map((reference) => reference.path)
+              const reference = yield* Reference.Service
+              // The plugin registers its transform inside the boot batch, whose
+              // deferred reload may not have run yet, so flush before reading.
+              yield* reference.reload()
+              return (yield* reference.list()).map((item) => item.path)
             }).pipe(Effect.provide(locations.get(Location.Ref.make({ directory: AbsolutePath.make(ctx.directory) }))))
           : []
         const whitelistedDirs = [
