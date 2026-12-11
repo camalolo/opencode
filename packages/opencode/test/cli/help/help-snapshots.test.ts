@@ -92,8 +92,8 @@ const SNAPSHOT_ENV = { COLUMNS: "120" }
 
 describe("opencode CLI help-text snapshots", () => {
   // Single test, parallel spawns. Each command's help fires under
-  // `concurrency: 8` — wall-clock stays under ~10s even for ~35 commands,
-  // versus ~1 minute if we serialized.
+  // `concurrency: 4` — enough to stay fast on CI while keeping ~35 concurrent
+  // CLI processes within a memory-capped test scope.
   cliIt.live(
     "every documented command emits stable help text",
     ({ opencode }) =>
@@ -122,7 +122,7 @@ describe("opencode CLI help-text snapshots", () => {
               }
               return { argv, result }
             }),
-          { concurrency: 8 },
+          { concurrency: 4 },
         )
 
         for (const { argv, result } of results) {
