@@ -64,10 +64,12 @@ describe("project.initGit endpoint", () => {
       })
       const body = yield* json(init)
       expect(init.status).toBe(200)
+      // A repo without commits resolves to the global catch-all project, which
+      // deliberately never claims a real worktree.
       expect(body).toMatchObject({
         id: "global",
         vcs: "git",
-        worktree: tmp.directory,
+        worktree: "/",
       })
       // Reload behavior: bus emits exactly one server.instance.disposed for the directory.
       expect(disposedEvents(events.seen, tmp.directory)).toBe(1)
@@ -78,7 +80,7 @@ describe("project.initGit endpoint", () => {
       expect(yield* json(current)).toMatchObject({
         id: "global",
         vcs: "git",
-        worktree: tmp.directory,
+        worktree: "/",
       })
 
       const ctx = yield* InstanceStore.use.reload({ directory: tmp.directory })

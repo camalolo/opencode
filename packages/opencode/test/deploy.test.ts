@@ -126,7 +126,7 @@ describe("deploy", () => {
   )
 
   it.live(
-    "drains busy sessions before restarting",
+    "restarts immediately even when a session is busy",
     () =>
       Effect.gen(function* () {
         const svc = yield* Deploy.Service
@@ -139,20 +139,16 @@ describe("deploy", () => {
         )
         const started = yield* svc.start({ timeoutSeconds: 60 })
         expect(started.started).toBe(true)
-        yield* Effect.sleep("1 seconds")
-        expect(yield* markerExists).toBe(false)
-        yield* provideInstance(os.tmpdir())(
-          statusSvc.set(SessionID.make("ses_test"), { type: "idle" }),
-        )
-        yield* pollWithTimeout(markerExists, "restart marker never appeared after idle", "30 seconds")
-        // the session went idle before the restart, so nothing was captured
-        expect(yield* resumeFileExists).toBe(false)
+        yield* pollWithTimeout(markerWaiting, "restart marker never appeared while the session was busy", "30 seconds")
+        // the deploy captures busy sessions for the next boot instead of
+        // waiting for them to go idle, and no drain latch is raised
+        expect(DeployShutdown.requested()).toBe(false)
       }),
     60000,
   )
 
   itSlowRestart.live(
-    "captures busy sessions for resume when the drain forces a restart",
+    "captures busy sessions for resume when the restart command is killed mid-run",
     () =>
       Effect.gen(function* () {
         const svc = yield* Deploy.Service
@@ -163,16 +159,15 @@ describe("deploy", () => {
             yield* statusSvc.set(SessionID.make("ses_deploy_resume"), { type: "busy" })
           }),
         )
-        // a 1s drain deadline with a 2s poll interval forces the restart while
-        // the session is still busy
         const started = yield* svc.start({ timeoutSeconds: 1 })
         expect(started.started).toBe(true)
-        // the drain asks busy turns to wrap up at their next step boundary
-        yield* pollWithTimeout(
-          Effect.sync(() => (DeployShutdown.requested() ? (true as const) : undefined)),
-          "drain never requested the shutdown latch",
-        )
         yield* pollWithTimeout(markerWaiting, "restart marker never appeared", "30 seconds")
+        yield* pollWithTimeout(
+          Effect.gen(function* () {
+            return (yield* resumeFileExists) ? (true as const) : undefined
+          }),
+          "resume capture never appeared",
+        )
         expect(yield* resumeSessions).toEqual(["ses_deploy_resume"])
         const status = yield* svc.status()
         expect(status.activeSessions).toEqual(["ses_deploy_resume"])

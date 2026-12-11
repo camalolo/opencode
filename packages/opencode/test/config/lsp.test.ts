@@ -3,8 +3,8 @@ import { Schema } from "effect"
 import { ConfigLSPV1 } from "@opencode-ai/core/v1/config/lsp"
 
 // The LSP config refinement enforces: any custom (non-builtin) LSP server
-// entry must declare an `extensions` array so the client knows which files
-// the server should attach to. Builtin server IDs and explicitly disabled
+// entry must declare both a `command` and an `extensions` array, because the
+// runtime cannot infer either one. Builtin server IDs and explicitly disabled
 // entries are exempt.
 //
 // `typescript` is a builtin server id (see src/lsp/server.ts).
@@ -44,7 +44,7 @@ describe("ConfigLSPV1.Info refinement", () => {
   })
 
   describe("rejected inputs", () => {
-    const expectedMessage = "For custom LSP servers, 'extensions' array is required."
+    const expectedMessage = "For custom LSP servers, 'command' and 'extensions' arrays are required."
 
     test("custom server WITHOUT extensions fails via Effect decode", () => {
       expect(() => decodeEffect({ "my-lsp": { command: ["my-lsp-bin"] } })).toThrow(expectedMessage)

@@ -36,7 +36,7 @@ describe("HttpApi error middleware", () => {
     }),
   )
 
-  it.live("returns a safe body for named defects", () =>
+  it.live("passes named defects through to the client", () =>
     Effect.gen(function* () {
       yield* HttpRouter.add(
         "GET",
@@ -48,8 +48,9 @@ describe("HttpApi error middleware", () => {
       const body = yield* response.json
 
       expect(response.status).toBe(500)
-      expectUnknownErrorBody(body)
-      expect(JSON.stringify(body)).not.toContain("secret named marker")
+      // NamedError defects are user-facing (shell command failures, ...), so
+      // their message is surfaced instead of the masked "check server logs" body.
+      expect(body).toMatchObject({ name: "UnknownError", data: { message: "secret named marker" } })
     }),
   )
 

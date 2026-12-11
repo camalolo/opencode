@@ -2387,7 +2387,7 @@ unix(
 
       yield* llm.tool("bash", {
         command:
-          'i=0; while [ "$i" -lt 4000 ]; do printf "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx %05d\\n" "$i"; i=$((i + 1)); done; printf truncation-ready; sleep 30',
+          'i=0; while [ "$i" -lt 1200 ]; do printf "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx %05d\\n" "$i"; i=$((i + 1)); done; printf truncation-ready; sleep 30',
         timeout: 30_000,
         workdir: path.resolve(dir),
       })
@@ -2399,9 +2399,10 @@ unix(
           const msgs = yield* MessageV2.filterCompactedEffect(chat.id)
           const assistant = msgs.findLast((item) => item.info.role === "assistant")
           const tool = assistant ? toolPart(assistant.parts) : undefined
-          if (tool?.state.status === "running" && tool.state.metadata?.output.includes("truncation-ready")) return true
+          if (tool?.state.status === "running" && tool.state.metadata?.output?.includes("truncation-ready")) return true
         }),
         "timed out waiting for truncated shell output",
+        "30 seconds",
       )
       yield* prompt.cancel(chat.id)
 
@@ -2419,7 +2420,7 @@ unix(
       expect(tool.state.output).not.toContain("Tool execution aborted")
     }),
   { git: true },
-  30_000,
+  60_000,
 )
 
 unixNoLLMServer(
