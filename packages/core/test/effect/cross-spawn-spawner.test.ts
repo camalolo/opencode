@@ -277,7 +277,7 @@ describe("cross-spawn spawner", () => {
       }),
     )
 
-    fx.effect(
+    fx.live(
       "kills MSYS children when the shell is killed on Windows",
       Effect.gen(function* () {
         if (process.platform !== "win32") return

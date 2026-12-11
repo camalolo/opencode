@@ -22,6 +22,10 @@ import {
   ProcessId,
 } from "effect/unstable/process/ChildProcessSpawner"
 import * as NodeChildProcess from "node:child_process"
+import { randomUUID } from "node:crypto"
+import { readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { PassThrough } from "node:stream"
 import launch from "cross-spawn"
 import { makeGlobalNode } from "./effect/app-node"
@@ -353,13 +357,46 @@ export const make = Effect.gen(function* () {
     return out
   }
 
-  // The MSYS fork emulation gives pipeline stages a Windows parent that differs
-  // from their MSYS parent, so `taskkill /T` from the shell's pid cannot reach
-  // them and they survive a timeout kill (a killed `grep -r` keeps scanning).
-  // Read the MSYS process table before killing and return the Windows pids of
-  // the shell's descendants; the shell itself is mapped by its Windows pid.
-  const msysDescendantWinPids = (shell: string, winpid: number): Promise<number[]> =>
+  const msysPidFiles = new WeakMap<object, string>()
+
+  // On Windows the bash we spawn is Git's launcher (`bin\bash.exe`), which starts
+  // the real MSYS shell (`usr\bin\bash.exe`) as a separate process. We only hold
+  // the launcher's pid, and `taskkill /T` cannot see the MSYS children of the
+  // real shell: the MSYS fork emulation gives them a Windows parent that is
+  // neither process, so a timed-out `grep -r` keeps scanning. Have the shell
+  // record its own MSYS pid ($$) up front, then kill the descendants found under
+  // that pid in the MSYS process table.
+  const withMsysPidFile = (command: ChildProcess.StandardCommand) => {
+    if (globalThis.process.platform !== "win32") return command
+    const shell = command.options.shell
+    if (typeof shell !== "string" || !MSYS_SHELL.test(shell)) return command
+    const file = join(tmpdir(), `opencode-msys-${randomUUID()}.pid`)
+    const quoted = file.replace(/\\/g, "/").replace(/'/g, "'\\''")
+    const prepared = ChildProcess.make(
+      `printf %s "$$" > '${quoted}'; ${command.command}`,
+      command.args,
+      command.options,
+    )
+    msysPidFiles.set(prepared, file)
+    return prepared
+  }
+
+  const msysPid = (file: string) => {
+    try {
+      const pid = Number(readFileSync(file, "utf8").trim())
+      return Number.isInteger(pid) && pid > 0 ? pid : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  const msysDescendantWinPids = (
+    shell: string,
+    pidfile: string | undefined,
+    winpid: number | undefined,
+  ): Promise<number[]> =>
     new Promise((resolve) => {
+      const recorded = pidfile === undefined ? undefined : msysPid(pidfile)
       NodeChildProcess.execFile(
         shell,
         ["-c", "ps -W"],
@@ -367,7 +404,12 @@ export const make = Effect.gen(function* () {
         (err, stdout) => {
           if (err) return resolve([])
           const rows = parseMsysTable(stdout)
-          const root = rows.find((row) => row.winpid === winpid)
+          const root =
+            recorded !== undefined
+              ? rows.find((row) => row.pid === recorded)
+              : winpid === undefined
+                ? undefined
+                : rows.find((row) => row.winpid === winpid)
           if (!root) return resolve([])
           resolve(descendantsOf(rows, root.pid))
         },
@@ -384,8 +426,8 @@ export const make = Effect.gen(function* () {
         const pid = proc.pid
         const shell = command.options.shell
         const sweep =
-          pid !== undefined && typeof shell === "string" && MSYS_SHELL.test(shell)
-            ? msysDescendantWinPids(shell, pid)
+          typeof shell === "string" && MSYS_SHELL.test(shell)
+            ? msysDescendantWinPids(shell, msysPidFiles.get(command), pid)
             : Promise.resolve([])
         void sweep.then((children) => {
           const targets = [...new Set([...(pid === undefined ? [] : [pid]), ...children])]
@@ -474,6 +516,7 @@ export const make = Effect.gen(function* () {
     function* (command) {
       switch (command._tag) {
         case "StandardCommand": {
+          const run = withMsysPidFile(command)
           const sin = stdin(command.options)
           const sout = stdio(command.options, "stdout")
           const serr = stdio(command.options, "stderr")
@@ -481,7 +524,7 @@ export const make = Effect.gen(function* () {
           const dir = yield* cwd(command.options)
 
           const [proc, signal, exited] = yield* Effect.acquireRelease(
-            spawn(command, {
+            spawn(run, {
               cwd: dir,
               env: env(command.options),
               stdio: stdios(sin, sout, serr, extra),
@@ -491,32 +534,37 @@ export const make = Effect.gen(function* () {
             }),
             Effect.fnUntraced(function* ([proc, , exited]) {
               const done = yield* Deferred.isDone(exited)
-              const kill = timeout(proc, command, command.options)
+              const kill = timeout(proc, run, command.options)
+              const cleanup = Effect.sync(() => {
+                const file = msysPidFiles.get(run)
+                if (file) rmSync(file, { force: true })
+              })
               if (done) {
                 const [code] = yield* Deferred.await(exited)
-                if (process.platform === "win32") return yield* Effect.void
+                yield* cleanup
+                if (process.platform === "win32") return
                 if (code !== 0 && Predicate.isNotNull(code)) return yield* Effect.ignore(kill(killGroup))
-                return yield* Effect.void
+                return
               }
-              const send = (s: NodeJS.Signals) =>
-                Effect.catch(killGroup(command, proc, s), () => killOne(command, proc, s))
+              const send = (s: NodeJS.Signals) => Effect.catch(killGroup(run, proc, s), () => killOne(run, proc, s))
               const sig = command.options.killSignal ?? "SIGTERM"
               const attempt = send(sig).pipe(Effect.andThen(waitExit(exited)), Effect.asVoid)
-              return yield* Effect.ignore(
+              yield* Effect.ignore(
                 Effect.timeoutOrElse(attempt, {
                   duration: command.options.forceKillAfter ?? "3 seconds",
                   orElse: () => send("SIGKILL").pipe(Effect.andThen(waitExit(exited)), Effect.asVoid),
                 }),
               )
+              yield* cleanup
             }),
           )
 
-          const fd = yield* setupFds(command, proc, extra)
-          const out = setupOutput(command, proc, sout, serr)
+          const fd = yield* setupFds(run, proc, extra)
+          const out = setupOutput(run, proc, sout, serr)
           let ref = true
           const handle = makeHandle({
             pid: ProcessId(proc.pid!),
-            stdin: yield* setupStdin(command, proc, sin),
+            stdin: yield* setupStdin(run, proc, sin),
             stdout: out.stdout,
             stderr: out.stderr,
             all: out.all,
@@ -535,8 +583,7 @@ export const make = Effect.gen(function* () {
             }),
             kill: (opts?: ChildProcess.KillOptions) => {
               const sig = opts?.killSignal ?? "SIGTERM"
-              const send = (s: NodeJS.Signals) =>
-                Effect.catch(killGroup(command, proc, s), () => killOne(command, proc, s))
+              const send = (s: NodeJS.Signals) => Effect.catch(killGroup(run, proc, s), () => killOne(run, proc, s))
               const attempt = send(sig).pipe(Effect.andThen(waitExit(exited)), Effect.asVoid)
               if (!opts?.forceKillAfter) return attempt
               return Effect.timeoutOrElse(attempt, {
