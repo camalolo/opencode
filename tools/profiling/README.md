@@ -66,8 +66,12 @@ All accept a `BASE` env override (`export BASE=http://127.0.0.1:4096`).
 
 ## CPU profiles (Bun)
 
-Price-vs-value sampler (server, fleet-default on):
+Price-vs-value sampler (server, fleet-default OFF since 2026-12-12):
 
+- DISABLED on the fleet since 2026-12-12 (user decision) together with OTLP
+  span export; the drop-in lines are commented, the collector service is
+  stopped+disabled, and the collected data is kept. Re-enable by uncommenting
+  the drop-in env lines, `systemctl --user daemon-reload`, and restarting.
 - Set `OPENCODE_CPU_PROFILE_DIR` in the server environment and `opencode serve`
   samples JavaScriptCore and writes one window file every 15 minutes. The
   cadence follows session drains (`Idle.busy()`), plus the first 5 minutes
