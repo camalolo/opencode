@@ -160,9 +160,12 @@ export const arm = Effect.fn("SessionSleep.arm")(function* (
     })
     .run()
     .pipe(Effect.orDie)
-  const row = yield* db.select().from(SessionSleepTable).where(eq(SessionSleepTable.id, input.id)).get().pipe(
-    Effect.orDie,
-  )
+  const row = yield* db
+    .select()
+    .from(SessionSleepTable)
+    .where(eq(SessionSleepTable.id, input.id))
+    .get()
+    .pipe(Effect.orDie)
   return fromRow(row!)
 })
 
@@ -184,13 +187,14 @@ export const reverted = Effect.fn("SessionSleep.reverted")(function* (
   return row?.revert != null
 })
 
-/** Most recent trigger for a session, regardless of status. */
+/** Most recent trigger for a session, regardless of status. Ids are ascending
+ * identifiers, so they break ties between arms created in the same millisecond. */
 export const get = Effect.fn("SessionSleep.get")(function* (db: DatabaseService, sessionID: SessionSchema.ID) {
   const row = yield* db
     .select()
     .from(SessionSleepTable)
     .where(eq(SessionSleepTable.session_id, sessionID))
-    .orderBy(desc(SessionSleepTable.time_created))
+    .orderBy(desc(SessionSleepTable.time_created), desc(SessionSleepTable.id))
     .get()
     .pipe(Effect.orDie)
   return row === undefined ? undefined : fromRow(row)
@@ -267,7 +271,7 @@ export const history = Effect.fn("SessionSleep.history")(function* (
     .select()
     .from(SessionSleepTable)
     .where(eq(SessionSleepTable.session_id, sessionID))
-    .orderBy(desc(SessionSleepTable.time_created))
+    .orderBy(desc(SessionSleepTable.time_created), desc(SessionSleepTable.id))
     .limit(limit)
     .all()
     .pipe(Effect.orDie)

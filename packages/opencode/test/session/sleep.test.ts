@@ -145,7 +145,9 @@ test("classifyCheck sorts met, unmet, and broken check results", () => {
   expect(
     SessionSleepScheduler.classifyCheck({ exitCode: undefined, output: "check timed out", timedOut: true }),
   ).toMatchObject({ kind: "broken", reason: "the check timed out" })
-  expect(SessionSleepScheduler.classifyCheck({ exitCode: undefined, output: "spawn failed", timedOut: false })).toMatchObject({
+  expect(
+    SessionSleepScheduler.classifyCheck({ exitCode: undefined, output: "spawn failed", timedOut: false }),
+  ).toMatchObject({
     kind: "broken",
     reason: "spawn failed",
   })
@@ -205,6 +207,37 @@ schedulerIt.effect(
       expect(latest?.description).toBe("second")
       const refreshedFirst = yield* SessionSleep.byID(db, first.id)
       expect(refreshedFirst?.status).toBe("cancelled")
+    }),
+  30_000,
+)
+
+schedulerIt.effect(
+  "get and history break time_created ties by ascending id",
+  () =>
+    Effect.gen(function* () {
+      const db = (yield* Database.Service).db
+      const sessionID = SessionSchema.ID.make("ses_sched_tie")
+      yield* insertSession(db, "ses_sched_tie")
+      const older = SessionSleep.ID.ascending()
+      const newer = SessionSleep.ID.ascending()
+      const row = (id: string, description: string) => ({
+        id,
+        session_id: sessionID,
+        condition: "true",
+        description,
+        interval_ms: 1_000,
+        check_timeout_ms: 1_000,
+        deadline: 1,
+        cwd: "/tmp/test",
+        next_check_at: 1,
+        status: "pending" as const,
+        time_created: 1_000,
+        time_updated: 1_000,
+      })
+      yield* db.insert(SessionSleepTable).values(row(older, "older")).run().pipe(Effect.orDie)
+      yield* db.insert(SessionSleepTable).values(row(newer, "newer")).run().pipe(Effect.orDie)
+      expect((yield* SessionSleep.get(db, sessionID))?.id).toBe(newer)
+      expect((yield* SessionSleep.history(db, sessionID)).map((item) => item.id)).toEqual([newer, older])
     }),
   30_000,
 )
@@ -615,14 +648,11 @@ const makeDelivery = () => {
       }),
   })
 
-  const layer = LayerNode.compile(
-    LayerNode.group([SessionSleepDelivery.node, Database.node]),
-    [
-      [InstanceStore.node, instances],
-      [SessionPrompt.node, prompt],
-      [SessionStatus.node, status],
-    ] as const,
-  )
+  const layer = LayerNode.compile(LayerNode.group([SessionSleepDelivery.node, Database.node]), [
+    [InstanceStore.node, instances],
+    [SessionPrompt.node, prompt],
+    [SessionStatus.node, status],
+  ] as const)
   const it = testEffect(layer)
   return { it, prompts, statuses, fail }
 }
@@ -773,11 +803,14 @@ test("wake text renders the typed check from the armed variant", () => {
   expect(fired).toContain("Sleep trigger fired: forum reply appears")
 
   const timedOut = wakeText(row("timed_out", "", { variant }), "")
-  expect(timedOut).toContain("Check: output of make build contains \"deploy done\"")
+  expect(timedOut).toContain('Check: output of make build contains "deploy done"')
 })
 
 test("wake text renders a corrupt variant as the raw shell triple", () => {
-  const corrupted = wakeText(row("fired", "x\n", { variant: "not json {", observe: "tail -n 50 x.log", predicate: "grep -q done" }), "x\n")
+  const corrupted = wakeText(
+    row("fired", "x\n", { variant: "not json {", observe: "tail -n 50 x.log", predicate: "grep -q done" }),
+    "x\n",
+  )
   expect(corrupted).toContain("Check: tail -n 50 x.log | grep -q done")
 })
 
@@ -847,7 +880,9 @@ test("observeProblem only breaks on a missing state document", () => {
   // The observe's exit code is meaningless — `grep -q pattern file` legitimately
   // exits 1 while printing the state is what matters.
   expect(SessionSleepScheduler.observeProblem({ exitCode: 1, output: "state-abc", timedOut: false })).toBeUndefined()
-  expect(SessionSleepScheduler.observeProblem({ exitCode: 7, output: "odd but present", timedOut: false })).toBeUndefined()
+  expect(
+    SessionSleepScheduler.observeProblem({ exitCode: 7, output: "odd but present", timedOut: false }),
+  ).toBeUndefined()
   expect(SessionSleepScheduler.observeProblem({ exitCode: 127, output: "", timedOut: false })).toContain(
     "command not found",
   )
@@ -925,7 +960,10 @@ toolIt.instance(
 
       // Condition already met: no sleep armed, permission still asked.
       const met = yield* untilDef.execute(
-        { check: { type: "custom", observe: "echo state-a", predicate: "exit 0", met_example: "" }, description: "instant" },
+        {
+          check: { type: "custom", observe: "echo state-a", predicate: "exit 0", met_example: "" },
+          description: "instant",
+        },
         ctx,
       )
       expect(met.output).toContain("already satisfies the predicate")
@@ -961,10 +999,7 @@ toolIt.instance(
       expect(peek.output).toContain("second wait")
       expect(peek.output).toContain("21/27 images")
       expect(peek.output).toContain("Check: custom check:")
-      const peekEmpty = yield* statusDef.execute(
-        {},
-        { ...ctx, sessionID: SessionID.make("ses_tool_none") },
-      )
+      const peekEmpty = yield* statusDef.execute({}, { ...ctx, sessionID: SessionID.make("ses_tool_none") })
       expect(peekEmpty.output).toContain("No sleep trigger")
 
       // Cancel disarms.
@@ -1060,7 +1095,15 @@ toolIt.instance(
       // alone.
       const refused = yield* untilDef
         .execute(
-          { check: { type: "custom", observe: "opencode-sleep-missing-cmd", predicate: predicateDone, met_example: metExample }, description: "broken" },
+          {
+            check: {
+              type: "custom",
+              observe: "opencode-sleep-missing-cmd",
+              predicate: predicateDone,
+              met_example: metExample,
+            },
+            description: "broken",
+          },
           ctx,
         )
         .pipe(Effect.exit)
@@ -1096,7 +1139,13 @@ toolIt.instance(
 
       // Non-zero, non-1 exit code from the predicate: broken contract, nothing armed.
       const exit7 = yield* untilDef
-        .execute({ check: { type: "custom", observe: observeState, predicate: "exit 7", met_example: "" }, description: "broken" }, ctx)
+        .execute(
+          {
+            check: { type: "custom", observe: observeState, predicate: "exit 7", met_example: "" },
+            description: "broken",
+          },
+          ctx,
+        )
         .pipe(Effect.exit)
       expect(toolDieMessage(exit7)).toContain("refused to arm")
       expect(toolDieMessage(exit7)).toContain("predicate is broken")
@@ -1131,7 +1180,13 @@ toolIt.instance(
       // exit 1 with no output cannot prove the predicate is alive, so arming
       // is refused instead of sleeping to the timeout on a dead check.
       const silent = yield* untilDef
-        .execute({ check: { type: "custom", observe: observeState, predicate: "exit 1", met_example: "" }, description: "silent" }, ctx)
+        .execute(
+          {
+            check: { type: "custom", observe: observeState, predicate: "exit 1", met_example: "" },
+            description: "silent",
+          },
+          ctx,
+        )
         .pipe(Effect.exit)
       const message = toolDieMessage(silent)
       expect(message).toContain("refused to arm")
@@ -1175,7 +1230,10 @@ toolIt.instance(
       // -for state. Refused before arming (and before the permission ask).
       const predicate = `pgrep -f dpkg-buildpackage >/dev/null || { echo running; exit 1; }; echo done`
       const refused = yield* untilDef
-        .execute({ check: { type: "custom", observe: observeState, predicate, met_example: "" }, description: "build watch" }, ctx)
+        .execute(
+          { check: { type: "custom", observe: observeState, predicate, met_example: "" }, description: "build watch" },
+          ctx,
+        )
         .pipe(Effect.exit)
       expect(toolDieMessage(refused)).toContain("refused to arm")
       expect(toolDieMessage(refused)).toContain("own wrapper shell")
@@ -1208,7 +1266,12 @@ toolIt.instance(
       const untilDef = yield* until.init()
 
       const stateCheckOther = {
-        check: { type: "custom" as const, observe: "echo state-xyz", predicate: predicateDone, met_example: "state-xyz done" },
+        check: {
+          type: "custom" as const,
+          observe: "echo state-xyz",
+          predicate: predicateDone,
+          met_example: "state-xyz done",
+        },
       }
       const failWait = (params: typeof stateCheck) =>
         Effect.gen(function* () {
@@ -1292,7 +1355,13 @@ toolIt.instance(
       // The fabricated positive is the only thing that can tell.
       const predicate = process.platform === "win32" ? "echo not yet & exit 1" : "echo 'not yet'; exit 1"
       const refused = yield* untilDef
-        .execute({ check: { type: "custom", observe: observeState, predicate, met_example: "state done" }, description: "vague" }, ctx)
+        .execute(
+          {
+            check: { type: "custom", observe: observeState, predicate, met_example: "state done" },
+            description: "vague",
+          },
+          ctx,
+        )
         .pipe(Effect.exit)
       const message = toolDieMessage(refused)
       expect(message).toContain("refused to arm")
@@ -1335,7 +1404,10 @@ toolIt.instance(
           : `grep -q '15:29 done' || { echo waiting; exit 1; }`
       const refused = yield* untilDef
         .execute(
-          { check: { type: "custom", observe: observeState, predicate, met_example: "at 15:29 done" }, description: "clock" },
+          {
+            check: { type: "custom", observe: observeState, predicate, met_example: "at 15:29 done" },
+            description: "clock",
+          },
           ctx,
         )
         .pipe(Effect.exit)
@@ -1383,7 +1455,10 @@ toolIt.instance(
       yield* Effect.promise(() => Bun.write(watch, "job started\n"))
       const observe = process.platform === "win32" ? `type ${watch}` : `cat ${watch}`
       const armed = yield* untilDef.execute(
-        { check: { type: "custom", observe, predicate: predicateDone, met_example: "job done\n" }, description: "job completes" },
+        {
+          check: { type: "custom", observe, predicate: predicateDone, met_example: "job done\n" },
+          description: "job completes",
+        },
         ctx,
       )
       expect(armed.output).toContain("Sleep armed")
@@ -1554,10 +1629,7 @@ toolIt.instance(
 
       if (process.platform === "win32") {
         const platform = yield* untilDef
-          .execute(
-            { check: { type: "process_exited", pattern: "worker" }, description: "worker exits" },
-            ctx,
-          )
+          .execute({ check: { type: "process_exited", pattern: "worker" }, description: "worker exits" }, ctx)
           .pipe(Effect.exit)
         expect(toolDieMessage(platform)).toContain("typed checks compile to POSIX sh")
         expect(yield* scheduler.get(sessionID)).toBeUndefined()
