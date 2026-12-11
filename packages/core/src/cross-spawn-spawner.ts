@@ -336,6 +336,7 @@ export const make = Effect.gen(function* () {
     signal: NodeJS.Signals,
   ) =>
     Effect.suspend(() => {
+      if (proc.exitCode !== null || proc.signalCode !== null || proc.killed) return Effect.void
       if (proc.kill(signal)) return Effect.void
       return Effect.fail(toPlatformError("kill", new Error("Failed to kill child process"), command))
     })

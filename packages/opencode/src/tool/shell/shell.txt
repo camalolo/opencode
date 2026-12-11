@@ -2,6 +2,8 @@ ${intro}
 
 Be aware: OS: ${os}, Shell: ${shell}
 
+${shellNotes}
+
 ${workdirSection}
 
 Use `${tmp}` for temporary work outside the workspace. This directory has already been created, already exists, and is pre-approved for external directory access.

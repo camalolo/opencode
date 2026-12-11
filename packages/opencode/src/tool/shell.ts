@@ -225,6 +225,42 @@ function preview(text: string) {
   return "...\n\n" + text.slice(-MAX_METADATA_LENGTH)
 }
 
+// One-line correction for the recurring Windows/Git Bash mistakes. Only shown
+// when the command failed, so it cannot add noise to successful calls.
+export function shellHint(input: {
+  command: string
+  output: string
+  exit: number | null
+  platform: NodeJS.Platform
+}) {
+  if (input.exit === 0) return
+  if (input.platform !== "win32") return
+  if (input.output.includes("Python was not found")) {
+    return "hint: `python` is the Microsoft Store alias on this host; use `py -3` or a virtualenv's `Scripts/python.exe`."
+  }
+  if (input.output.includes("C:/Program Files/Git/")) {
+    return "hint: MSYS converted a /flag argument into a path; double the slash (`//flag`) or prefix the command with `MSYS_NO_PATHCONV=1`."
+  }
+  if (/[A-Z][A-Za-z]+-[A-Z][A-Za-z]+: command not found/.test(input.output)) {
+    return "hint: this is Git Bash, not PowerShell; run PowerShell cmdlets via `powershell -NoProfile -Command '<script>'`."
+  }
+  if (
+    /[A-Za-z]:\\/.test(input.command) &&
+    /No such file or directory|unexpected EOF|cannot open file|can't open file/i.test(input.output)
+  ) {
+    return "hint: backslashes are escape characters in bash; write Windows paths with forward slashes (`E:/path`)."
+  }
+  if (
+    /is not recognized as the name of a cmdlet/i.test(input.output) &&
+    /powershell|pwsh/i.test(input.command) &&
+    /\$[_?A-Za-z]/.test(input.command) &&
+    /-Command\s+"/.test(input.command)
+  ) {
+    return "hint: bash expanded `$...` inside the double-quoted PowerShell script; use single quotes or a temp .ps1 file."
+  }
+  return
+}
+
 function tail(text: string, maxLines: number, maxBytes: number) {
   const lines = text.split("\n")
   if (lines.length <= maxLines && Buffer.byteLength(text, "utf-8") <= maxBytes) {
@@ -741,18 +777,14 @@ export const ShellTool = Tool.define(
           const abnormal = exit.kind === "abort" || exit.kind === "timeout" || exit.kind === "stall"
           const report = abnormal ? yield* Effect.promise(() => processReport(pid)) : ([] as string[])
 
-          if (exit.kind === "abort") {
-            aborted = true
-            yield* handle.kill({ forceKillAfter: "3 seconds" }).pipe(Effect.orDie)
-          }
-          if (exit.kind === "timeout") {
-            expired = true
-            yield* handle.kill({ forceKillAfter: "3 seconds" }).pipe(Effect.orDie)
-          }
-          if (exit.kind === "stall") {
-            stalled = true
-            yield* handle.kill({ forceKillAfter: "3 seconds" }).pipe(Effect.orDie)
-          }
+          // Killing is best effort: the process may have exited between the
+          // timeout firing and the kill (taskkill then reports "not found").
+          // A failed kill must not replace the timeout/abort result, which
+          // carries the only explanation the model gets.
+          if (exit.kind === "abort") aborted = true
+          if (exit.kind === "timeout") expired = true
+          if (exit.kind === "stall") stalled = true
+          if (abnormal) yield* handle.kill({ forceKillAfter: "3 seconds" }).pipe(Effect.ignore)
           if (abnormal && command.unit) Systemd.stop(command.unit)
           if (exit.kind === "signal") {
             killed = true
@@ -842,6 +874,8 @@ export const ShellTool = Tool.define(
       }
 
       meta.push(...result.report)
+      const hint = shellHint({ command: input.command, output: raw, exit: code, platform: process.platform })
+      if (hint) meta.push(hint)
       if (meta.length > 0) {
         output += "\n\n<shell_metadata>\n" + meta.join("\n") + "\n</shell_metadata>"
       }

@@ -37,10 +37,11 @@ function renderPrompt(template: string, values: Record<string, string>) {
   })
 }
 
-function shellDisplayName(name: string) {
+function shellDisplayName(name: string, platform: NodeJS.Platform) {
   if (name === "pwsh") return "PowerShell (7+)"
   if (name === "powershell") return "Windows PowerShell (5.1)"
   if (name === "cmd") return "cmd.exe"
+  if (platform === "win32") return "Git Bash (MSYS2)"
   return name
 }
 
@@ -66,6 +67,15 @@ function powershellNotes(name: string) {
   return ""
 }
 
+function gitBashNotes(defaultTimeoutMs: number) {
+  return `# Git Bash on Windows (MSYS2) notes
+- This is a POSIX shell, not PowerShell or cmd. PowerShell cmdlets (\`Get-ChildItem\`, \`Select-Object\`, ...) and cmd builtins (\`dir /b\`, \`copy\`, \`type\`) do not exist here. Call them through their own shell: \`powershell -NoProfile -Command '<script>'\` (single quotes, so bash does not expand \`$_\` or \`$var\`) or \`cmd //c "..."\`.
+- Write paths with forward slashes: \`E:/Temp/x\` or \`/e/Temp/x\`. Backslashes are escape characters in bash: an unquoted \`E:\\Temp\\x\` loses its backslashes, and a path ending in a backslash before a double quote escapes the quote instead of ending the path. Quote paths that contain spaces.
+- MSYS rewrites arguments that look like Unix paths when they reach a Windows program (\`/F\` becomes \`C:/Program Files/Git/F\`). Double the slash (\`taskkill //F //PID 123\`, \`schtasks //query\`) or prefix the command with \`MSYS_NO_PATHCONV=1\`.
+- \`python\` may be the Microsoft Store alias (it prints "Python was not found"); use \`py -3\` or a virtualenv's \`Scripts/python.exe\`.
+- The default timeout is ${defaultTimeoutMs} ms. Pass a larger \`timeout\` for known-slow commands and \`stallTimeout\` for commands expected to be silent. Work that must outlive the call belongs in \`powershell -NoProfile -Command "Start-Process ..."\` or a one-shot scheduled task, with a log file to poll later.`
+}
+
 function chainGuidance(name: string) {
   if (name === "powershell") {
     return "If the commands depend on each other and must run sequentially, avoid '&&' in this shell because Windows PowerShell (5.1) does not support it. Use PowerShell conditionals such as `cmd1; if ($?) { cmd2 }` when later commands must depend on earlier success."
@@ -85,6 +95,7 @@ function bashCommandSection(chain: string, limits: Limits, defaultTimeoutMs: num
 1. Directory Verification:
    - If the command will create new directories or files, first use \`ls\` to verify the parent directory exists and is the correct location
    - For example, before running "mkdir foo/bar", first use \`ls foo\` to check that "foo" exists and is the intended parent directory
+   - Before using a path you have not just seen in tool output (in \`cd\`, \`ls\`, \`cat\`, \`mv\`, \`open\`, ...), verify it exists first: \`ls\` its parent or \`test -e path\`. Do not guess paths.
 
 2. Command Execution:
    - Always quote file paths that contain spaces with double quotes (e.g., rm "path with spaces/file.txt")
@@ -93,6 +104,7 @@ function bashCommandSection(chain: string, limits: Limits, defaultTimeoutMs: num
      - mkdir /Users/name/My Documents (incorrect - will fail)
      - python "/path/with spaces/script.py" (correct)
      - python /path/with spaces/script.py (incorrect - will fail)
+   - For multi-line scripts, prefer a quoted heredoc (\`python - <<'EOF'\`) over \`-c\` with nested quotes.
    - After ensuring proper quoting, execute the command.
    - Capture the output of the command.
 
@@ -236,7 +248,8 @@ function profile(name: string, platform: NodeJS.Platform, limits: Limits, defaul
   const chain = chainGuidance(name)
   if (CMD.has(name)) {
     return {
-      intro: `Executes a given ${shellDisplayName(name)} command with optional timeout, ensuring proper handling and security measures.`,
+      intro: `Executes a given ${shellDisplayName(name, platform)} command with optional timeout, ensuring proper handling and security measures.`,
+      shellNotes: "",
       workdirSection:
         "All commands run in the current working directory by default. Use the `workdir` parameter if you need to run a command in a different directory. AVOID changing directories inside the command - use `workdir` instead.",
       commandSection: cmdCommandSection(chain, limits, defaultTimeoutMs),
@@ -248,7 +261,8 @@ function profile(name: string, platform: NodeJS.Platform, limits: Limits, defaul
   }
   if (isPowerShell) {
     return {
-      intro: `Executes a given ${shellDisplayName(name)} command with optional timeout, ensuring proper handling and security measures.`,
+      intro: `Executes a given ${shellDisplayName(name, platform)} command with optional timeout, ensuring proper handling and security measures.`,
+      shellNotes: "",
       workdirSection:
         "All commands run in the current working directory by default. Use the `workdir` parameter if you need to run a command in a different directory. AVOID changing directories inside the command - use `workdir` instead.",
       commandSection: powershellCommandSection(
@@ -270,6 +284,7 @@ function profile(name: string, platform: NodeJS.Platform, limits: Limits, defaul
   return {
     intro:
       "Executes a given bash command in a persistent shell session with optional timeout, ensuring proper handling and security measures.",
+    shellNotes: platform === "win32" ? gitBashNotes(defaultTimeoutMs) : "",
     workdirSection:
       "All commands run in the current working directory by default. Use the `workdir` parameter if you need to run a command in a different directory. AVOID using `cd <directory> && <command>` patterns - use `workdir` instead.",
     commandSection: bashCommandSection(chain, limits, defaultTimeoutMs),
@@ -289,7 +304,8 @@ export function render(name: string, platform: NodeJS.Platform, limits: Limits, 
     description: renderPrompt(DESCRIPTION, {
       intro: selected.intro,
       os: platform,
-      shell: name,
+      shell: shellDisplayName(name, platform),
+      shellNotes: selected.shellNotes,
       tmp: Global.Path.tmp,
       workdirSection: selected.workdirSection,
       commandSection: selected.commandSection,

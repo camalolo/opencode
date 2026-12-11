@@ -1,5 +1,5 @@
 import { PermissionV1 } from "@opencode-ai/core/v1/permission"
-import { describe, expect } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 import { Cause, Effect, Exit, Layer } from "effect"
 import type * as Scope from "effect/Scope"
@@ -7,7 +7,8 @@ import os from "os"
 import path from "path"
 import { Config } from "@/config/config"
 import { Shell } from "@opencode-ai/core/shell"
-import { ShellTool } from "../../src/tool/shell"
+import { ShellTool, shellHint } from "../../src/tool/shell"
+import { ShellPrompt } from "../../src/tool/shell/prompt"
 import { Filesystem } from "@/util/filesystem"
 import { provideInstance, testInstanceStoreLayer, tmpdirScoped } from "../fixture/fixture"
 import type { Permission } from "../../src/permission"
@@ -1316,4 +1317,42 @@ describe("tool.shell truncation", () => {
       }),
     ),
   )
+})
+
+describe("shell prompt", () => {
+  const limits = { maxLines: 2000, maxBytes: 51200 }
+
+  test("describes Git Bash on Windows", () => {
+    const description = ShellPrompt.render("bash", "win32", limits, 120000).description
+    expect(description).toContain("Shell: Git Bash (MSYS2)")
+    expect(description).toContain("MSYS_NO_PATHCONV=1")
+    expect(description).toContain("`py -3`")
+    expect(description).toContain("The default timeout is 120000 ms")
+  })
+
+  test("omits Git Bash notes on other platforms", () => {
+    const description = ShellPrompt.render("bash", "linux", limits, 120000).description
+    expect(description).toContain("Shell: bash")
+    expect(description).not.toContain("MSYS_NO_PATHCONV")
+  })
+})
+
+describe("shell hints", () => {
+  test("points the Microsoft Store python alias at py -3", () => {
+    expect(
+      shellHint({ command: "python x.py", output: "Python was not found; run without arguments", exit: 9009, platform: "win32" }),
+    ).toContain("py -3")
+  })
+
+  test("stays silent on success", () => {
+    expect(
+      shellHint({ command: "python x.py", output: "Python was not found", exit: 0, platform: "win32" }),
+    ).toBeUndefined()
+  })
+
+  test("stays silent outside Windows", () => {
+    expect(
+      shellHint({ command: "python x.py", output: "Python was not found", exit: 9009, platform: "linux" }),
+    ).toBeUndefined()
+  })
 })
