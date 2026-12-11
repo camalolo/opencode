@@ -323,6 +323,57 @@ export const make = Effect.gen(function* () {
       },
     )
 
+  type MsysRow = { pid: number; ppid: number; winpid: number }
+
+  const MSYS_SHELL = /(^|[\\/])(bash|sh|dash|zsh|ksh)(\.exe)?$/i
+
+  const parseMsysTable = (stdout: string): MsysRow[] =>
+    stdout.split("\n").flatMap((line) => {
+      const cols = line.trim().split(/\s+/)
+      if (cols.length < 4) return []
+      const [pid, ppid, , winpid] = cols
+      if (!/^\d+$/.test(pid) || !/^\d+$/.test(ppid) || !/^\d+$/.test(winpid)) return []
+      return [{ pid: Number(pid), ppid: Number(ppid), winpid: Number(winpid) }]
+    })
+
+  const descendantsOf = (rows: MsysRow[], root: number): number[] => {
+    const children = new Map<number, MsysRow[]>()
+    for (const row of rows) {
+      const list = children.get(row.ppid)
+      if (list) list.push(row)
+      else children.set(row.ppid, [row])
+    }
+    const out: number[] = []
+    const queue = [...(children.get(root) ?? [])]
+    while (queue.length > 0) {
+      const row = queue.shift()!
+      out.push(row.winpid)
+      queue.push(...(children.get(row.pid) ?? []))
+    }
+    return out
+  }
+
+  // The MSYS fork emulation gives pipeline stages a Windows parent that differs
+  // from their MSYS parent, so `taskkill /T` from the shell's pid cannot reach
+  // them and they survive a timeout kill (a killed `grep -r` keeps scanning).
+  // Read the MSYS process table before killing and return the Windows pids of
+  // the shell's descendants; the shell itself is mapped by its Windows pid.
+  const msysDescendantWinPids = (shell: string, winpid: number): Promise<number[]> =>
+    new Promise((resolve) => {
+      NodeChildProcess.execFile(
+        shell,
+        ["-c", "ps -W"],
+        { windowsHide: true, timeout: 3000, maxBuffer: 1024 * 1024 },
+        (err, stdout) => {
+          if (err) return resolve([])
+          const rows = parseMsysTable(stdout)
+          const root = rows.find((row) => row.winpid === winpid)
+          if (!root) return resolve([])
+          resolve(descendantsOf(rows, root.pid))
+        },
+      )
+    })
+
   const killGroup = (
     command: ChildProcess.StandardCommand,
     proc: NodeChildProcess.ChildProcess,
@@ -330,9 +381,22 @@ export const make = Effect.gen(function* () {
   ) => {
     if (globalThis.process.platform === "win32") {
       return Effect.callback<void, PlatformError.PlatformError>((resume) => {
-        NodeChildProcess.exec(`taskkill /pid ${proc.pid} /T /F`, { windowsHide: true }, (err) => {
-          if (err) return resume(Effect.fail(toPlatformError("kill", toError(err), command)))
-          resume(Effect.void)
+        const pid = proc.pid
+        const shell = command.options.shell
+        const sweep =
+          pid !== undefined && typeof shell === "string" && MSYS_SHELL.test(shell)
+            ? msysDescendantWinPids(shell, pid)
+            : Promise.resolve([])
+        void sweep.then((children) => {
+          const targets = [...new Set([...(pid === undefined ? [] : [pid]), ...children])]
+          NodeChildProcess.exec(
+            `taskkill ${targets.flatMap((target) => ["/pid", String(target)]).join(" ")} /T /F`,
+            { windowsHide: true },
+            (err) => {
+              if (err) return resume(Effect.fail(toPlatformError("kill", toError(err), command)))
+              resume(Effect.void)
+            },
+          )
         })
       })
     }

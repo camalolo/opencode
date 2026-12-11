@@ -6,6 +6,7 @@ import { Effect, Exit, Stream } from "effect"
 import type * as PlatformError from "effect/PlatformError"
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process"
 import { CrossSpawnSpawner } from "@opencode-ai/core/cross-spawn-spawner"
+import { Shell } from "@opencode-ai/core/shell"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 import { testEffect } from "../lib/effect"
 
@@ -274,6 +275,43 @@ describe("cross-spawn spawner", () => {
         expect(Date.now() - started).toBeLessThan(1_000)
         expect(Exit.isFailure(exit) ? true : exit.value !== ChildProcessSpawner.ExitCode(0)).toBe(true)
       }),
+    )
+
+    fx.effect(
+      "kills MSYS children when the shell is killed on Windows",
+      Effect.gen(function* () {
+        if (process.platform !== "win32") return
+        const shell = Shell.gitbash()
+        if (!shell) return
+
+        // The MSYS fork emulation gives children a Windows parent other than
+        // the shell, so taskkill /T from the shell's pid leaves them running.
+        const dir = yield* Effect.promise(() => fs.mkdtemp(path.join(os.tmpdir(), "opencode-msys-kill-")))
+        const marker = path.join(dir, "marker").replace(/\\/g, "/")
+        const handle = (yield* ChildProcessSpawner.ChildProcessSpawner.use((svc) =>
+          svc.spawn(
+            ChildProcess.make(`sh -c 'sleep 1 && : > "${marker}"'`, [], {
+              shell,
+              stdin: "ignore",
+              stdout: "ignore",
+              stderr: "ignore",
+            }),
+          ),
+        )) as CrossSpawnSpawner.SpawnedHandle
+
+        yield* Effect.sleep("500 millis")
+        yield* handle.kill()
+        yield* Effect.sleep("1500 millis")
+        expect(
+          yield* Effect.promise(() =>
+            fs.access(marker).then(
+              () => true,
+              () => false,
+            ),
+          ),
+        ).toBe(false)
+      }),
+      20_000,
     )
 
     fx.effect(
