@@ -1,9 +1,9 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "e0bbf249-f702-4afd-a6b8-945e00dab39d",
+  "id": "d8608f6b-a417-4c76-bd27-ba578ee85c11",
   "prevIds": [
-    "30f133f4-b8d2-4659-ae0e-2297eab81f18"
+    "e0bbf249-f702-4afd-a6b8-945e00dab39d"
   ],
   "ddl": [
     {
@@ -64,6 +64,10 @@
     },
     {
       "name": "session_context_epoch",
+      "entityType": "tables"
+    },
+    {
+      "name": "session_file_read",
       "entityType": "tables"
     },
     {
@@ -987,6 +991,36 @@
       "name": "baseline_seq",
       "entityType": "columns",
       "table": "session_context_epoch"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "session_id",
+      "entityType": "columns",
+      "table": "session_file_read"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "path",
+      "entityType": "columns",
+      "table": "session_file_read"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "time_created",
+      "entityType": "columns",
+      "table": "session_file_read"
     },
     {
       "type": "text",
@@ -2199,6 +2233,21 @@
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
+      "name": "fk_session_file_read_session_id_session_id_fk",
+      "entityType": "fks",
+      "table": "session_file_read"
+    },
+    {
+      "columns": [
+        "session_id"
+      ],
+      "tableTo": "session",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
       "name": "fk_session_input_session_id_session_id_fk",
       "entityType": "fks",
       "table": "session_input"
@@ -2312,6 +2361,16 @@
       "name": "project_directory_pk",
       "entityType": "pks",
       "table": "project_directory"
+    },
+    {
+      "columns": [
+        "session_id",
+        "path"
+      ],
+      "nameExplicit": false,
+      "name": "session_file_read_pk",
+      "entityType": "pks",
+      "table": "session_file_read"
     },
     {
       "columns": [

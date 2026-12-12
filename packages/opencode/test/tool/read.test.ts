@@ -15,6 +15,7 @@ import { Permission } from "../../src/permission"
 import { SessionID, MessageID } from "../../src/session/schema"
 import { Instruction } from "../../src/session/instruction"
 import { ReadTool } from "../../src/tool/read"
+import { ReadState } from "../../src/tool/read-state"
 import { Truncate } from "@/tool/truncate"
 import { Tool } from "@/tool/tool"
 import { Filesystem } from "@/util/filesystem"
@@ -22,6 +23,7 @@ import {
   disposeAllInstances,
   provideInstance,
   testInstanceStoreLayer,
+  testSessionSeed,
   TestInstance,
   tmpdirScoped,
 } from "../fixture/fixture"
@@ -54,6 +56,8 @@ const readLayer = (flags: Partial<RuntimeFlags.Info> = {}) =>
       LSP.node,
       Ripgrep.node,
       Truncate.node,
+      ReadState.node,
+      testSessionSeed(ctx.sessionID),
     ]),
   )
 

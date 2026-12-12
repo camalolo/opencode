@@ -14,7 +14,7 @@ import { InstanceState } from "@/effect/instance-state"
 import { trimDiff } from "./edit"
 import { assertExternalDirectoryEffect } from "./external-directory"
 import * as Bom from "@/util/bom"
-import { hasRead, markRead } from "./read-state"
+import { ReadState } from "./read-state"
 
 const MAX_PROJECT_DIAGNOSTICS_FILES = 5
 
@@ -32,6 +32,7 @@ export const WriteTool = Tool.define(
     const fs = yield* FSUtil.Service
     const events = yield* EventV2Bridge.Service
     const format = yield* Format.Service
+    const readState = yield* ReadState.Service
 
     return {
       description: DESCRIPTION,
@@ -45,7 +46,7 @@ export const WriteTool = Tool.define(
           yield* assertExternalDirectoryEffect(ctx, filepath)
 
           const exists = yield* fs.existsSafe(filepath)
-          if (exists && !hasRead(ctx.sessionID, filepath))
+          if (exists && !(yield* readState.hasRead(ctx.sessionID, filepath)))
             throw new Error(
               `File ${filepath} has not been read in this session. Use the read tool first, then retry the write.`,
             )
@@ -70,7 +71,7 @@ export const WriteTool = Tool.define(
           if (yield* format.file(filepath)) {
             yield* Bom.syncFile(fs, filepath, desiredBom)
           }
-          markRead(ctx.sessionID, filepath)
+          yield* readState.markRead(ctx.sessionID, filepath)
           yield* events.publish(FileSystem.Event.Edited, { file: filepath })
           yield* events.publish(Watcher.Event.Updated, {
             file: filepath,

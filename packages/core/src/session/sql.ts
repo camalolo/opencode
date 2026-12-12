@@ -239,3 +239,20 @@ export const SessionSleepTable = sqliteTable(
     index("session_sleep_deliverable_idx").on(table.status, table.delivered_at, table.deliver_attempts),
   ],
 )
+
+// Durable read-before-edit record: tools reject writes to files the session has
+// not read, and the record must outlive a process restart, not just a turn.
+export const SessionFileReadTable = sqliteTable(
+  "session_file_read",
+  {
+    session_id: text()
+      .$type<SessionSchema.ID>()
+      .notNull()
+      .references(() => SessionTable.id, { onDelete: "cascade" }),
+    path: text().notNull(),
+    time_created: integer()
+      .notNull()
+      .$default(() => Date.now()),
+  },
+  (table) => [primaryKey({ columns: [table.session_id, table.path] })],
+)

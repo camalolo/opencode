@@ -6,6 +6,8 @@ Usage:
 - ALWAYS prefer editing existing files in the codebase. NEVER write new files unless explicitly required.
 - Only use emojis if the user explicitly requests it. Avoid adding emojis to files unless asked.
 - The edit will FAIL if the file has not been read first with the `Read` tool in this session.
+- Reads are remembered per session and survive restarts.
+- The tool edits the file in place: existing line endings (CRLF or LF) and a UTF-8 BOM are preserved. Do not rewrite a file with other tools (script, `sed`, shell redirection) to keep them intact.
 - The edit will FAIL if `oldString` is not found in the file (even after whitespace and fuzzy fallbacks) with an error "Could not find oldString in the file". Re-read the file and copy `oldString` exactly from the read output, including indentation.
 - When `oldString` matches only fuzzily (e.g. differing indentation or whitespace), the edit is applied and the response says so — always verify such edits landed in the intended location.
 - The edit will FAIL if `oldString` matches more than one location with an error "Found multiple matches for oldString". Either provide a larger string with more surrounding context to make it unique or use `replaceAll` to change every instance of `oldString`. 

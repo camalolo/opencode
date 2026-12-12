@@ -13,9 +13,9 @@ import { Tool } from "@/tool/tool"
 import { Agent } from "../../src/agent/agent"
 import { SessionID, MessageID } from "../../src/session/schema"
 import { CrossSpawnSpawner } from "@opencode-ai/core/cross-spawn-spawner"
-import { disposeAllInstances, TestInstance } from "../fixture/fixture"
+import { disposeAllInstances, testSessionSeed, TestInstance } from "../fixture/fixture"
 import { testEffect } from "../lib/effect"
-import { markRead } from "../../src/tool/read-state"
+import { ReadState } from "../../src/tool/read-state"
 import { EditTool } from "../../src/tool/edit"
 
 const ctx = {
@@ -43,6 +43,8 @@ const it = testEffect(
       CrossSpawnSpawner.node,
       Truncate.node,
       Agent.node,
+      ReadState.node,
+      testSessionSeed(ctx.sessionID),
     ]),
   ),
 )
@@ -61,9 +63,10 @@ const run = Effect.fn("WriteToolTest.run")(function* (
 })
 
 const put = Effect.fn("WriteToolTest.put")(function* (p: string, content: string) {
+  const readState = yield* ReadState.Service
   yield* Effect.promise(() => fs.writeFile(p, content, "utf-8"))
   // Overwriting an existing file requires a prior read in the session.
-  markRead(ctx.sessionID, p)
+  yield* readState.markRead(ctx.sessionID, p)
 })
 
 describe("tool.write", () => {

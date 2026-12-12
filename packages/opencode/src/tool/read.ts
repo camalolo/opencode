@@ -7,7 +7,7 @@ import DESCRIPTION from "./read.txt"
 import { InstanceState } from "@/effect/instance-state"
 import { assertExternalDirectoryEffect } from "./external-directory"
 import { assertNotSecretPath } from "./secret-file"
-import { markRead } from "./read-state"
+import { ReadState } from "./read-state"
 import { Instruction } from "../session/instruction"
 import { isPdfAttachment, sniffAttachmentMime } from "@/util/media"
 
@@ -65,12 +65,13 @@ type Metadata = {
 export const ReadTool = Tool.define<
   typeof Parameters,
   Metadata,
-  FSUtil.Service | Instruction.Service
+  FSUtil.Service | Instruction.Service | ReadState.Service
 >(
   "read",
   Effect.gen(function* () {
     const fs = yield* FSUtil.Service
     const instruction = yield* Instruction.Service
+    const readState = yield* ReadState.Service
 
     const miss = Effect.fn("ReadTool.miss")(function* (filepath: string) {
       const dir = path.dirname(filepath)
@@ -345,7 +346,7 @@ export const ReadTool = Tool.define<
       }
       output += "\n</content>"
 
-      markRead(ctx.sessionID, filepath)
+      yield* readState.markRead(ctx.sessionID, filepath)
 
       if (loaded.length > 0) {
         output += `\n\n<system-reminder>\n${loaded.map((item) => item.content).join("\n\n")}\n</system-reminder>`

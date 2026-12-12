@@ -164,6 +164,15 @@ export default {
         );
       `)
       yield* tx.run(`
+        CREATE TABLE \`session_file_read\` (
+          \`session_id\` text NOT NULL,
+          \`path\` text NOT NULL,
+          \`time_created\` integer NOT NULL,
+          CONSTRAINT \`session_file_read_pk\` PRIMARY KEY(\`session_id\`, \`path\`),
+          CONSTRAINT \`fk_session_file_read_session_id_session_id_fk\` FOREIGN KEY (\`session_id\`) REFERENCES \`session\`(\`id\`) ON DELETE CASCADE
+        );
+      `)
+      yield* tx.run(`
         CREATE TABLE \`session_input\` (
           \`id\` text PRIMARY KEY,
           \`session_id\` text NOT NULL,

@@ -11,6 +11,12 @@ import { AppNodeBuilder } from "@opencode-ai/core/effect/app-node-builder"
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process"
 import type { Config } from "@/config/config"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
+import { Database } from "@opencode-ai/core/database/database"
+import { ProjectV2 } from "@opencode-ai/core/project"
+import { ProjectTable } from "@opencode-ai/core/project/sql"
+import { AbsolutePath } from "@opencode-ai/core/schema"
+import { SessionSchema } from "@opencode-ai/core/session/schema"
+import { SessionTable } from "@opencode-ai/core/session/sql"
 import { InstanceRef } from "../../src/effect/instance-ref"
 import { InstanceBootstrap } from "../../src/project/bootstrap-service"
 import type { InstanceContext } from "../../src/project/instance-context"
@@ -22,6 +28,47 @@ const noopBootstrap = Layer.succeed(InstanceBootstrap.Service, InstanceBootstrap
 export const testInstanceStoreLayer = LayerNode.compile(InstanceStore.node, [
   [InstanceStore.bootstrapNode, noopBootstrap],
 ])
+
+// Tool tests act on a session ID that has no database row, but session-scoped
+// tables (including the read-before-edit record) cascade from one. Seed it.
+export const testSessionSeed = (sessionID: string) =>
+  LayerNode.make({
+    name: `test-session-seed-${sessionID}`,
+    layer: Layer.effectDiscard(
+      Effect.gen(function* () {
+        const { db } = yield* Database.Service
+        yield* db
+          .insert(ProjectTable)
+          .values({
+            id: ProjectV2.ID.make(`prj_${sessionID}`),
+            worktree: AbsolutePath.make("/tmp/test"),
+            name: "test",
+            sandboxes: [],
+            time_created: 1,
+            time_updated: 1,
+          })
+          .onConflictDoNothing()
+          .run()
+          .pipe(Effect.orDie)
+        yield* db
+          .insert(SessionTable)
+          .values({
+            id: SessionSchema.ID.make(sessionID),
+            project_id: ProjectV2.ID.make(`prj_${sessionID}`),
+            slug: sessionID,
+            directory: AbsolutePath.make("/tmp/test"),
+            title: "test",
+            version: "test",
+            time_created: 1,
+            time_updated: 1,
+          })
+          .onConflictDoNothing()
+          .run()
+          .pipe(Effect.orDie)
+      }),
+    ),
+    deps: [Database.node],
+  })
 
 export async function provideTestInstance<R>(input: {
   directory: string

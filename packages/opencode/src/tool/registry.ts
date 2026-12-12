@@ -68,6 +68,7 @@ import { MCP } from "@/mcp"
 import { PermissionV1 } from "@opencode-ai/core/v1/permission"
 import { McpCatalog } from "@/mcp/catalog"
 import { ToolRanking } from "./ranking"
+import { ReadState } from "./read-state"
 
 export function webSearchEnabled(providerID: ProviderV2.ID, flags = { exa: false, parallel: false }) {
   return providerID === ProviderV2.ID.opencode || flags.exa || flags.parallel
@@ -501,6 +502,7 @@ export const node = LayerNode.make({
     Ripgrep.node,
     SearchIndex.node,
     ToolRanking.node,
+    ReadState.node,
   ],
 })
 

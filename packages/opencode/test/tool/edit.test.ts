@@ -4,7 +4,7 @@ import fs from "fs/promises"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 import { Cause, Deferred, Effect, Exit, Fiber, Layer } from "effect"
 import { EditTool } from "../../src/tool/edit"
-import { disposeAllInstances, TestInstance } from "../fixture/fixture"
+import { disposeAllInstances, testSessionSeed, TestInstance } from "../fixture/fixture"
 import { LSP } from "@/lsp/lsp"
 import { FSUtil } from "@opencode-ai/core/fs-util"
 import { Format } from "../../src/format"
@@ -14,7 +14,7 @@ import { Truncate } from "@/tool/truncate"
 import { SessionID, MessageID } from "../../src/session/schema"
 import * as Tool from "../../src/tool/tool"
 import { testEffect } from "../lib/effect"
-import { markRead } from "../../src/tool/read-state"
+import { ReadState } from "../../src/tool/read-state"
 import { Watcher } from "@opencode-ai/core/filesystem/watcher"
 
 const ctx = {
@@ -33,7 +33,16 @@ afterEach(async () => {
 })
 
 const layer = LayerNode.compile(
-  LayerNode.group([LSP.node, FSUtil.node, Format.node, EventV2Bridge.node, Truncate.node, Agent.node]),
+  LayerNode.group([
+    LSP.node,
+    FSUtil.node,
+    Format.node,
+    EventV2Bridge.node,
+    Truncate.node,
+    Agent.node,
+    ReadState.node,
+    testSessionSeed(ctx.sessionID),
+  ]),
 )
 
 const it = testEffect(layer)
@@ -62,10 +71,11 @@ const fail = Effect.fn("EditToolTest.fail")(function* (args: Tool.InferParameter
 
 const put = Effect.fn("EditToolTest.put")(function* (p: string, content: string) {
   const fs = yield* FSUtil.Service
+  const readState = yield* ReadState.Service
   yield* fs.writeWithDirs(p, content)
   // Editing an existing file requires a prior read in the session; writing the
   // fixture counts as the model having seen the content.
-  markRead(ctx.sessionID, p)
+  yield* readState.markRead(ctx.sessionID, p)
 })
 
 const putUnread = Effect.fn("EditToolTest.putUnread")(function* (p: string, content: string) {
