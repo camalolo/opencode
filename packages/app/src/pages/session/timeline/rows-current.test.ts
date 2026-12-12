@@ -224,7 +224,8 @@ describe("current session timeline rows", () => {
             time: { created: 2 },
           },
         ],
-        time: { created: 2, completed: 3 },
+        // Still executing: a live tool call belongs to an unfinished message.
+        time: { created: 2 },
       },
       { id: "msg_user_2", type: "user", text: "trigger fired", time: { created: 4 } },
     ] satisfies SessionMessageInfo[]
@@ -253,6 +254,48 @@ describe("current session timeline rows", () => {
     if (thinking?._tag !== "Thinking") throw new Error("expected a thinking row")
     expect(thinking.phase).toBe("tool")
     expect(thinking.tool).toBe("bash")
+  })
+
+  test("ignores a running tool part left inside a completed message", () => {
+    const source = [
+      { id: "msg_user_1", type: "user", text: "build it", time: { created: 1 } },
+      {
+        id: "msg_assistant_1",
+        type: "assistant",
+        agent: "build",
+        model: { id: "model", providerID: "provider" },
+        content: [
+          {
+            type: "tool",
+            id: "tool_1",
+            name: "bash",
+            state: { status: "running", input: { command: "cargo build --release" }, metadata: {} },
+            time: { created: 2 },
+          },
+        ],
+        // A settled turn: a running part here is a stale frame, never live work.
+        time: { created: 2, completed: 3 },
+      },
+      { id: "msg_user_2", type: "user", text: "trigger fired", time: { created: 4 } },
+    ] satisfies SessionMessageInfo[]
+    const normalized = normalizeSessionMessages("ses_1", source)
+    const messages = new Map(normalized.messages.map((message) => [message.id, message]))
+
+    const result = Timeline.constructSessionMessageRows(
+      source,
+      (messageID) => messages.get(messageID),
+      (messageID) => normalized.parts.get(messageID) ?? [],
+      true,
+      "busy",
+      true,
+      normalized.messages.filter((message) => message.role === "user"),
+    )
+
+    expect(result.activeMessageID).toBe("msg_user_2")
+    const thinking = result.rows.find((row) => row._tag === "Thinking")
+    if (thinking?._tag !== "Thinking") throw new Error("expected a thinking row")
+    expect(thinking.phase).not.toBe("tool")
+    expect(thinking.tool).toBeUndefined()
   })
 
   test("labels the composing shim as queued while an earlier turn still streams", () => {
@@ -380,7 +423,8 @@ describe("current session timeline rows", () => {
 
     // An armed sleep_until trigger settles the session to "sleeping" instead of
     // "idle" when the turn ends; the turn itself is finished, so the diff
-    // summary must render for the still-active turn.
+    // summary must render for the still-active turn, and the sleeping liveness
+    // row ("Waiting for the next wake") stays at the end of the chat.
     const sleeping = Timeline.constructSessionMessageRows(
       source,
       (messageID) => messages.get(messageID),
@@ -394,7 +438,11 @@ describe("current session timeline rows", () => {
       "user-message:msg_user",
       "assistant-part:msg_user:msg_assistant:text:0",
       "diff-summary:msg_user",
+      "thinking:msg_user",
     ])
+    const thinking = sleeping.rows.find((row) => row._tag === "Thinking")
+    if (thinking?._tag !== "Thinking") throw new Error("expected a thinking row")
+    expect(thinking.phase).toBe("sleeping")
 
     // While the turn is still working the summary stays hidden.
     const busy = Timeline.constructSessionMessageRows(

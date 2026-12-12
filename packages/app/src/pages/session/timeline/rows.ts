@@ -282,8 +282,13 @@ export namespace Timeline {
     let streaming = false
     for (const turn of turns) {
       for (const message of turn.assistants) {
-        // An interrupted message never completes but is not in flight either.
-        if (!message.error && typeof message.time.completed !== "number") streaming = true
+        // Neither a completed nor an interrupted message has work in flight, so
+        // its tool parts are never evidence of a running call. Settlement is a
+        // separate frame from completion: one lost to a concurrent metadata
+        // flush would otherwise pin the liveness label ("Waiting for Shell") on
+        // a turn that is long over.
+        if (message.error || typeof message.time.completed === "number") continue
+        streaming = true
         for (const part of getMessageParts(message.id)) {
           if (part.type === "tool" && (part.state.status === "pending" || part.state.status === "running")) {
             tool = part.tool
