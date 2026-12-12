@@ -2,7 +2,7 @@ import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 import { PermissionV1 } from "@opencode-ai/core/v1/permission"
 import { Image } from "@/image/image"
 import { SessionV1 } from "@opencode-ai/core/v1/session"
-import { Cause, Deferred, Effect, Exit, Layer, Context, Scope, Schema } from "effect"
+import { Cause, Deferred, Effect, Exit, Layer, Context, Scope, Schema, Semaphore } from "effect"
 import * as Stream from "effect/Stream"
 import { Agent } from "@/agent/agent"
 import { Config } from "@/config/config"
@@ -61,6 +61,14 @@ type ToolCall = {
   /** Latest in-memory state; every tool-part writer goes through these helpers. */
   part: SessionV1.ToolPart
   done: Deferred.Deferred<void>
+  /**
+   * Serializes this call's durable part writes in publish order. The throttled
+   * metadata flush fires exactly at the window boundary where fast tools
+   * finish, so its running snapshot and the terminal frame can be in flight at
+   * the same time; unserialized, the older snapshot can commit last and leave
+   * the part stuck "running" inside a completed message.
+   */
+  lock: Semaphore.Semaphore
 }
 
 interface ProcessorContext extends Input {
@@ -216,7 +224,7 @@ const layer = Layer.effect(
         ctx.toolcalls[toolCallID] = { ...match.call, part }
         if (now - persistedAt >= METADATA_FLUSH_MS) {
           metadataPersistedAt.set(toolCallID, now)
-          yield* session.updatePart(part)
+          yield* match.call.lock.withPermits(1)(session.updatePart(part))
           return part
         }
         // A frame inside the throttle window may be the last one if the tool
@@ -226,13 +234,15 @@ const layer = Layer.effect(
           metadataFlushScheduled.add(toolCallID)
           yield* Effect.sleep(`${persistedAt + METADATA_FLUSH_MS - now} millis`).pipe(
             Effect.andThen(
-              Effect.suspend(() => {
-                metadataFlushScheduled.delete(toolCallID)
-                const current = ctx.toolcalls[toolCallID]
-                if (!current || current.part.state.status !== "running") return Effect.void
-                metadataPersistedAt.set(toolCallID, Date.now())
-                return session.updatePart(current.part).pipe(Effect.asVoid)
-              }),
+              match.call.lock.withPermits(1)(
+                Effect.suspend(() => {
+                  metadataFlushScheduled.delete(toolCallID)
+                  const current = ctx.toolcalls[toolCallID]
+                  if (!current || current.part.state.status !== "running") return Effect.void
+                  metadataPersistedAt.set(toolCallID, Date.now())
+                  return session.updatePart(current.part).pipe(Effect.asVoid)
+                }),
+              ),
             ),
             Effect.forkIn(scope),
           )
@@ -251,39 +261,53 @@ const layer = Layer.effect(
       ) {
         const match = yield* readToolCall(toolCallID)
         if (!match || match.part.state.status !== "running") return
-        yield* session.updatePart({
-          ...match.part,
-          state: {
-            status: "completed",
-            input: match.part.state.input,
-            output: output.output,
-            metadata: output.metadata,
-            title: output.title,
-            time: { start: match.part.state.time.start, end: Date.now() },
-            attachments: output.attachments,
-          },
-        })
-        yield* settleToolCall(toolCallID)
+        const state = match.part.state
+        // Under the call's permit the trailing flush can never commit its
+        // running snapshot after this terminal frame; settling before the
+        // permit is released makes a flush that was already waiting skip.
+        yield* match.call.lock.withPermits(1)(
+          Effect.gen(function* () {
+            yield* session.updatePart({
+              ...match.part,
+              state: {
+                status: "completed",
+                input: state.input,
+                output: output.output,
+                metadata: output.metadata,
+                title: output.title,
+                time: { start: state.time.start, end: Date.now() },
+                attachments: output.attachments,
+              },
+            })
+            yield* settleToolCall(toolCallID)
+          }),
+        )
       })
 
       const failToolCall = Effect.fn("SessionProcessor.failToolCall")(function* (toolCallID: string, error: unknown) {
         const match = yield* readToolCall(toolCallID)
         if (!match || match.part.state.status !== "running") return false
-        yield* session.updatePart({
-          ...match.part,
-          state: {
-            status: "error",
-            input: match.part.state.input,
-            error: errorMessage(error),
-            // Keep metadata streamed while running so failures retain progress detail (e.g. execute's child calls).
-            metadata: match.part.state.metadata,
-            time: { start: match.part.state.time.start, end: Date.now() },
-          },
-        })
+        const state = match.part.state
+        // Same ordering constraint as completeToolCall.
+        yield* match.call.lock.withPermits(1)(
+          Effect.gen(function* () {
+            yield* session.updatePart({
+              ...match.part,
+              state: {
+                status: "error",
+                input: state.input,
+                error: errorMessage(error),
+                // Keep metadata streamed while running so failures retain progress detail (e.g. execute's child calls).
+                metadata: state.metadata,
+                time: { start: state.time.start, end: Date.now() },
+              },
+            })
+            yield* settleToolCall(toolCallID)
+          }),
+        )
         if (error instanceof PermissionV1.RejectedError || error instanceof Question.RejectedError) {
           ctx.blocked = ctx.shouldBreak
         }
-        yield* settleToolCall(toolCallID)
         return true
       })
 
@@ -322,7 +346,7 @@ const layer = Layer.effect(
           state: { status: "pending", input: {}, raw: "" },
           metadata: input.providerExecuted ? { providerExecuted: true } : undefined,
         } satisfies SessionV1.ToolPart)
-        ctx.toolcalls[input.id] = { done: yield* Deferred.make<void>(), part }
+        ctx.toolcalls[input.id] = { done: yield* Deferred.make<void>(), lock: Semaphore.makeUnsafe(1), part }
         return { call: ctx.toolcalls[input.id], part }
       })
 
@@ -644,21 +668,30 @@ const layer = Layer.effect(
         )
 
         for (const toolCallID of Object.keys(ctx.toolcalls)) {
-          const match = yield* readToolCall(toolCallID)
-          if (!match) continue
-          const part = match.part
-          const end = Date.now()
-          const metadata = "metadata" in part.state && isRecord(part.state.metadata) ? part.state.metadata : {}
-          yield* session.updatePart({
-            ...part,
-            state: {
-              ...part.state,
-              status: "error",
-              error: "Tool execution aborted",
-              metadata: { ...metadata, interrupted: true },
-              time: { start: "time" in part.state ? part.state.time.start : end, end },
-            },
-          })
+          const call = ctx.toolcalls[toolCallID]
+          if (!call) continue
+          yield* call.lock.withPermits(1)(
+            Effect.gen(function* () {
+              const match = yield* readToolCall(toolCallID)
+              if (!match) return
+              const part = match.part
+              // Settle before publishing so a metadata flush queued behind the
+              // permit cannot publish its running frame after this one.
+              yield* settleToolCall(toolCallID)
+              const end = Date.now()
+              const metadata = "metadata" in part.state && isRecord(part.state.metadata) ? part.state.metadata : {}
+              yield* session.updatePart({
+                ...part,
+                state: {
+                  ...part.state,
+                  status: "error",
+                  error: "Tool execution aborted",
+                  metadata: { ...metadata, interrupted: true },
+                  time: { start: "time" in part.state ? part.state.time.start : end, end },
+                },
+              })
+            }),
+          )
         }
         ctx.toolcalls = {}
         ctx.assistantMessage.time.completed = Date.now()

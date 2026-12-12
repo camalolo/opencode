@@ -4,7 +4,7 @@ import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 import { EventV2Bridge } from "@/event-v2-bridge"
 import { expect } from "bun:test"
 import { tool } from "ai"
-import { Cause, Effect, Exit, Fiber, Layer, Stream } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Stream } from "effect"
 import path from "path"
 import z from "zod"
 import type { Agent } from "../../src/agent/agent"
@@ -19,7 +19,7 @@ import { SessionStatus } from "../../src/session/status"
 import { SessionSummary } from "../../src/session/summary"
 import { CrossSpawnSpawner } from "@opencode-ai/core/cross-spawn-spawner"
 import { provideTmpdirInstance, provideTmpdirServer } from "../fixture/fixture"
-import { testEffect } from "../lib/effect"
+import { awaitWithTimeout, pollWithTimeout, testEffect } from "../lib/effect"
 import { raw, reply, TestLLMServer } from "../lib/llm-server"
 import { RuntimeFlags } from "@/effect/runtime-flags"
 import { ProviderV2 } from "@opencode-ai/core/provider"
@@ -225,6 +225,24 @@ const fragmentFailureLLM = Layer.succeed(
 )
 const fragmentFailureEnv = LayerNode.compile(root, [...replacements, [LLM.node, fragmentFailureLLM]])
 const itFragmentFailure = testEffect(fragmentFailureEnv)
+
+// Holds a local tool call open: the stream emits the call and then goes quiet,
+// so the test itself drives the throttled metadata flush and the terminal frame
+// — the only way to pin their interleaving.
+const toolProgressLLM = Layer.succeed(
+  LLM.Service,
+  LLM.Service.of({
+    stream: () =>
+      Stream.make(
+        LLMEvent.stepStart({ index: 0 }),
+        LLMEvent.toolInputStart({ id: "call-progress", name: "lookup" }),
+        LLMEvent.toolInputEnd({ id: "call-progress", name: "lookup" }),
+        LLMEvent.toolCall({ id: "call-progress", name: "lookup", input: {}, providerExecuted: false }),
+      ).pipe(Stream.concat(Stream.never)),
+  }),
+)
+const toolProgressEnv = LayerNode.compile(root, [...replacements, [LLM.node, toolProgressLLM]])
+const itToolProgress = testEffect(toolProgressEnv)
 
 const boot = Effect.fn("test.boot")(function* () {
   const processors = yield* SessionProcessor.Service
@@ -1110,6 +1128,91 @@ itFragmentFailure.live("session.processor effect tests retain partial legacy par
         expect(seen).toContain(MessageV2.Event.PartUpdated.type)
         expect(seen).toContain(Session.Event.Error.type)
         expect(seen.filter((type) => type.startsWith("session.next."))).toEqual([])
+      }),
+    { config: cfg },
+  ),
+)
+
+itToolProgress.live("session.processor effect tests keep a tool part completed when the metadata flush races it", () =>
+  provideTmpdirInstance(
+    (dir) =>
+      Effect.gen(function* () {
+        const { processors, session, provider } = yield* boot()
+        const events = yield* EventV2Bridge.Service
+
+        const chat = yield* session.create({})
+        const parent = yield* user(chat.id, "tool progress")
+        const msg = yield* assistant(chat.id, parent.id, path.resolve(dir))
+        const mdl = yield* provider.getModel(ref.providerID, ref.modelID)
+        const handle = yield* processors.create({ assistantMessage: msg, sessionID: chat.id, model: mdl })
+
+        // Hold the terminal publish inside the event bus past the flush window.
+        // That is the exact ordering the throttled metadata flush produces on a
+        // fast tool: the completion commits, then the flush's running snapshot
+        // commits behind it and the part stays "running" in a completed message.
+        const terminal = yield* Deferred.make<void>()
+        const release = yield* Deferred.make<void>()
+        const statuses: string[] = []
+        let gated = false
+        const off = yield* events.listen((event) => {
+          if (event.type !== MessageV2.Event.PartUpdated.type) return Effect.void
+          const part = (event.data as typeof MessageV2.Event.PartUpdated.data.Type).part
+          if (part.type !== "tool") return Effect.void
+          statuses.push(part.state.status)
+          if (gated || part.state.status !== "completed") return Effect.void
+          gated = true
+          return Deferred.succeed(terminal, undefined).pipe(Effect.andThen(Deferred.await(release)))
+        })
+        const run = yield* handle
+          .process({
+            user: {
+              id: parent.id,
+              sessionID: chat.id,
+              role: "user",
+              time: parent.time,
+              agent: parent.agent,
+              model: { providerID: ref.providerID, modelID: ref.modelID },
+            } satisfies SessionV1.User,
+            sessionID: chat.id,
+            model: mdl,
+            agent: agent(),
+            system: [],
+            messages: [{ role: "user", content: "tool progress" }],
+            tools: {},
+          })
+          .pipe(Effect.forkChild)
+
+        const call = (id: string) =>
+          Effect.gen(function* () {
+            const parts = yield* MessageV2.parts(msg.id)
+            return parts.find((part): part is SessionV1.ToolPart => part.type === "tool" && part.callID === id)
+          })
+        yield* pollWithTimeout(
+          Effect.gen(function* () {
+            const part = yield* call("call-progress")
+            return part?.state.status === "running" ? part : undefined
+          }),
+          "timed out waiting for the running tool part",
+        )
+
+        // A frame inside the throttle window schedules the trailing flush.
+        yield* handle.updateToolCall("call-progress", (part) => ({
+          ...part,
+          metadata: { ...part.metadata, progress: "frame" },
+        }))
+        const completion = yield* handle
+          .completeToolCall("call-progress", { title: "done", metadata: {}, output: "ok" })
+          .pipe(Effect.forkChild)
+        yield* awaitWithTimeout(Deferred.await(terminal), "terminal frame was never published")
+        // Let the flush fire while the terminal frame is still unpublished.
+        yield* Effect.sleep("400 millis")
+        yield* Deferred.succeed(release, undefined)
+        yield* Fiber.join(completion)
+
+        const part = yield* call("call-progress")
+        expect(part?.state.status).toBe("completed")
+        expect(statuses.at(-1)).toBe("completed")
+        yield* off
       }),
     { config: cfg },
   ),
