@@ -819,7 +819,9 @@
   overflow: hidden;
   background: var(--v2-background-bg-layer-02);
   cursor: pointer;
-  max-width: 100%;
+  /* the frame owns the width cap: a cap on the img plus max-height makes the frame size to the
+     height-capped width while the img stops at the cap, exposing frame background on the right */
+  max-width: min(100%, 480px);
   transition: border-color 0.15s ease;
 
   &:hover {
@@ -829,7 +831,7 @@
 
 [data-slot="tool-attachment-image"] {
   display: block;
-  max-width: min(100%, 480px);
+  max-width: 100%;
   max-height: 320px;
   object-fit: contain;
 }
