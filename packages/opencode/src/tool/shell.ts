@@ -433,13 +433,15 @@ type Command = { process: ChildProcess.Command; unit?: string }
 const BASH_MEMORY_MAX = "OPENCODE_BASH_MEMORY_MAX"
 
 // Commands run in their own memory-capped scope so a runaway build or test
-// cannot eat the server's cgroup. The cap is deliberately generous; change it
-// with OPENCODE_BASH_MEMORY_MAX (e.g. "6G") in the server environment or opt
-// out with OPENCODE_BASH_NO_SCOPE=1.
+// cannot eat the server's cgroup. The default cap is deliberately generous;
+// change it with OPENCODE_BASH_MEMORY_MAX (e.g. "12G") in the server
+// environment or opt out with OPENCODE_BASH_NO_SCOPE=1.
+const BASH_MEMORY_MAX_DEFAULT = "6G"
+
 function memoryMax() {
   const value = process.env[BASH_MEMORY_MAX]?.trim()
-  if (!value) return "3G"
-  if (!/^(infinity|\d+(\.\d+)?[KMGTPE]?)$/i.test(value)) return "3G"
+  if (!value) return BASH_MEMORY_MAX_DEFAULT
+  if (!/^(infinity|\d+(\.\d+)?[KMGTPE]?)$/i.test(value)) return BASH_MEMORY_MAX_DEFAULT
   return value
 }
 
