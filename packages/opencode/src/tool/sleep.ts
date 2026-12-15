@@ -274,11 +274,12 @@ export const SleepUntilTool = Tool.define<
         const describeVerdict = (verdict: SessionSleepScheduler.CheckVerdict) =>
           verdict.kind === "met" ? "exit 0" : verdict.kind === "unmet" ? "exit 1" : `broken (${verdict.reason})`
 
-        const observed = yield* scheduler.probe({
-          condition: observe,
+        const probeOptions = {
+          check: params.check,
           cwd,
           timeoutMs: limits.checkTimeoutMs,
-        })
+        }
+        const observed = yield* scheduler.observeCheck(probeOptions)
         const observeFailure = SessionSleepScheduler.observeProblem(observed)
         if (observeFailure)
           return yield* Effect.fail(
@@ -294,12 +295,7 @@ export const SleepUntilTool = Tool.define<
             ),
           )
 
-        const live = yield* scheduler.probe({
-          condition: predicate,
-          cwd,
-          timeoutMs: limits.checkTimeoutMs,
-          stdin: observed.output,
-        })
+        const live = yield* scheduler.judgeCheck({ ...probeOptions, state: observed.output })
         const liveVerdict = SessionSleepScheduler.classifyCheck(live)
 
         if (liveVerdict.kind === "met")
@@ -328,12 +324,7 @@ export const SleepUntilTool = Tool.define<
             ),
           )
 
-        const example = yield* scheduler.probe({
-          condition: predicate,
-          cwd,
-          timeoutMs: limits.checkTimeoutMs,
-          stdin: met_example,
-        })
+        const example = yield* scheduler.judgeCheck({ ...probeOptions, state: met_example })
         const exampleVerdict = SessionSleepScheduler.classifyCheck(example)
 
         if (exampleVerdict.kind !== "met")
@@ -411,9 +402,9 @@ export const SleepUntilTool = Tool.define<
     return {
       description: [
         "Arm a background trigger that wakes this session automatically when a state condition becomes true.",
-        "check states what to wait for; the engine compiles it to shell internally and proves it at arm time (the fabricated met_example → exit 0, the live state → exit 1), so a trigger that can never fire cannot be armed — the worst case left is firing early, which is visible.",
-        "Prefer a typed check: output_marker (a command's output contains a fixed string), file_contains (a file tail contains a fixed string), process_exited (a pgrep -f pattern disappears), url_status (a URL returns the expected HTTP status), file_quiet (a file has been unwritten for N seconds).",
-        "custom (raw observe/predicate/met_example shell) is for waits no typed check expresses: observe prints the state document to stdout, predicate judges it on stdin (exit 0 = met, exit 1 = unmet with a progress line), met_example is a literal state document that means done. If you cannot write a met_example, you cannot detect the state — refine observe/predicate instead of arming.",
+        "check states what to wait for; the engine proves it at arm time (the fabricated met_example → exit 0, the live state → exit 1), so a trigger that can never fire cannot be armed — the worst case left is firing early, which is visible.",
+        "Prefer a typed check: output_marker (a command's output contains a fixed string), file_contains (a file tail contains a fixed string), process_exited (a process command line matching a regex disappears), url_status (a URL returns the expected HTTP status), file_quiet (a file has been unwritten for N seconds). Typed checks are evaluated natively and behave the same on Linux, macOS, and Windows (only output_marker's command runs in the platform shell: /bin/sh or cmd.exe).",
+        "custom (raw observe/predicate/met_example shell, run through the platform's default shell — cmd.exe on Windows) is for waits no typed check expresses: observe prints the state document to stdout, predicate judges it on stdin (exit 0 = met, exit 1 = unmet with a progress line), met_example is a literal state document that means done. If you cannot write a met_example, you cannot detect the state — refine observe/predicate instead of arming.",
         "custom predicates containing time literals (clock times, dates, $(date …)) are refused unless allow_clock_predicate is true: time windows silently expire; wait for state instead.",
         "When armed, END YOUR TURN (or do unrelated work) — never busy-wait with sleep in bash while a trigger is armed; the wake message arrives automatically, even mid-turn, carrying the final state document. To see the latest state, call sleep_status instead of polling.",
         "The trigger survives server restarts. Arming again replaces the previous trigger; cancel with sleep_cancel.",

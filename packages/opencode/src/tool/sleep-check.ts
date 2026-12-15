@@ -19,14 +19,18 @@ import { PositiveInt } from "@opencode-ai/core/schema"
  * which is engine-generated rather than an agent-authored time window) and
  * the rewrite advice on refusals.
  *
- * Typed checks compile to POSIX sh; on Windows only `custom` is accepted
- * (native per-variant evaluation is the eventual cross-platform fix).
+ * The compiled triple is the platform-independent persisted contract (used
+ * for rendering, history, and the re-arm cost guard). At runtime typed
+ * variants are evaluated natively (no shell tools), so they behave the same
+ * on Linux, macOS, and Windows; `custom` remains agent-authored shell run
+ * through the platform's default shell.
  */
 
 export const OutputMarker = Schema.Struct({
   type: Schema.Literal("output_marker"),
   command: Schema.String.annotate({
-    description: "Command whose combined stdout+stderr is watched at every check.",
+    description:
+      "Command whose combined stdout+stderr is watched at every check (runs in the platform shell: /bin/sh or cmd.exe).",
   }),
   marker: Schema.String.annotate({
     description: "Fixed string (not a regex) whose appearance in the command output means done. Single line.",
@@ -46,7 +50,8 @@ export const FileContains = Schema.Struct({
 export const ProcessExited = Schema.Struct({
   type: Schema.Literal("process_exited"),
   pattern: Schema.String.annotate({
-    description: "Regex for pgrep -f matched against the full command line. Must start with a letter or digit.",
+    description:
+      "Regex matched against each process's full command line (evaluated natively on Linux, macOS, and Windows). Must start with a letter or digit.",
   }),
 })
 
@@ -85,7 +90,7 @@ export const CustomCheck = Schema.Struct({
 
 export const Check = Schema.Union([OutputMarker, FileContains, ProcessExited, UrlStatus, FileQuiet, CustomCheck]).annotate({
   description:
-    "What to wait for. Prefer a typed check; use custom only when no typed check fits. Typed checks compile to POSIX sh.",
+    "What to wait for. Prefer a typed check (evaluated natively on every platform); use custom only when no typed check fits.",
   discriminator: "type",
 })
 
@@ -106,6 +111,13 @@ export type CompiledCheck =
 const fromJson = Schema.decodeUnknownOption(Schema.UnknownFromJsonString)
 const decodeCheck = Schema.decodeUnknownOption(Check)
 
+/** Decodes the stored variant JSON; undefined for legacy rows or corrupt variants. */
+export const decodeVariant = (variant: string | undefined): Check | undefined => {
+  if (variant === undefined) return undefined
+  const decoded = Option.flatMap(fromJson(variant), decodeCheck)
+  return Option.isSome(decoded) ? decoded.value : undefined
+}
+
 const compact = (text: string) => {
   const one = text.replaceAll("\n", " ").trim()
   return one.length > 160 ? `${one.slice(0, 157)}…` : one
@@ -116,11 +128,7 @@ const compact = (text: string) => {
  * Undefined for legacy rows armed before typed checks (or corrupt variants) —
  * clients treat absence as "unknown check kind".
  */
-export const checkKind = (variant: string | undefined): string | undefined => {
-  if (variant === undefined) return undefined
-  const decoded = Option.flatMap(fromJson(variant), decodeCheck)
-  return Option.isSome(decoded) ? decoded.value.type : undefined
-}
+export const checkKind = (variant: string | undefined): string | undefined => decodeVariant(variant)?.type
 
 /**
  * Human-readable check description for status lines and wake messages.
@@ -133,12 +141,10 @@ export const describeTrigger = (trigger: {
   readonly predicate?: string
   readonly condition: string
 }): string => {
-  if (trigger.variant !== undefined) {
-    const decoded = Option.flatMap(fromJson(trigger.variant), decodeCheck)
-    if (Option.isSome(decoded)) {
-      const compiled = compileCheck(decoded.value)
-      if (compiled.ok) return compiled.compiled.human
-    }
+  const decoded = decodeVariant(trigger.variant)
+  if (decoded !== undefined) {
+    const compiled = compileCheck(decoded)
+    if (compiled.ok) return compiled.compiled.human
   }
   if (trigger.observe !== undefined && trigger.predicate !== undefined)
     return `${compact(trigger.observe)} | ${compact(trigger.predicate)}`
@@ -162,21 +168,6 @@ const singleLine = (value: string, what: string): string | undefined => {
 }
 
 export const compileCheck = (check: Check): CompiledCheck => {
-  if (process.platform === "win32") {
-    if (check.type === "custom")
-      return {
-        ok: true,
-        compiled: {
-          observe: check.observe,
-          predicate: check.predicate,
-          met_example: check.met_example,
-          human: "custom shell check",
-        },
-      }
-    return refuse(
-      "typed checks compile to POSIX sh, which Windows cmd.exe cannot run; on Windows use check type custom with cmd.exe-compatible shell",
-    )
-  }
   switch (check.type) {
     case "output_marker":
       return outputMarker(check)
@@ -198,6 +189,8 @@ export const compileCheck = (check: Check): CompiledCheck => {
           human: `custom check: ${check.observe}`,
         },
       }
+    default:
+      return refuse("unsupported check type")
   }
 }
 
@@ -241,8 +234,8 @@ const fileContains = (check: Schema.Schema.Type<typeof FileContains>): CompiledC
 const processExited = (check: Schema.Schema.Type<typeof ProcessExited>): CompiledCheck => {
   const pattern = check.pattern
   if (pattern.length === 0) return refuse("pattern must not be empty")
-  const first = pattern[0]!
-  if (!/[a-zA-Z0-9]/.test(first))
+  const first = pattern[0]
+  if (!first || !/[a-zA-Z0-9]/.test(first))
     return refuse(
       `pattern must start with a letter or digit (got ${JSON.stringify(first)}): the pattern is bracket-escaped (${JSON.stringify(`[${first}]${pattern.slice(1)}`)}) so the check cannot match its own wrapper shell, and that escape is only sound for a literal first character`,
     )

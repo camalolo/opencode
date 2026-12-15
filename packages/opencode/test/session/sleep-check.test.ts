@@ -2,15 +2,17 @@ import { expect, test } from "bun:test"
 import { mkdir, utimes, writeFile } from "node:fs/promises"
 import path from "path"
 import { classifyCheck, observeProblem } from "@/session/sleep-scheduler"
+import { SleepEval } from "@/session/sleep-eval"
 import { conditionClock, conditionSelfMatch } from "@/tool/sleep"
 import { SleepCheck } from "@/tool/sleep-check"
 import { SleepTool } from "@/tool/sleep"
 import { ToolJsonSchema } from "@/tool/json-schema"
 import { tmpdir } from "../fixture/fixture"
 
-// Typed checks compile to POSIX sh and are refused on win32, so every suite
-// that compiles a typed variant is POSIX-only here; only the custom
-// passthrough is platform-independent.
+// These suites exercise the compiled triple through a real /bin/sh; the
+// canonical triple is POSIX shell, while runtime evaluation of typed checks
+// is native and covered by the platform-independent tests below. Compile and
+// validation tests run everywhere.
 const POSIX = process.platform === "win32" ? test.skip : test
 
 /**
@@ -46,7 +48,7 @@ const judge = async (compiled: SleepCheck.Compiled) => {
 // output_marker
 // ---------------------------------------------------------------------------
 
-POSIX("output_marker compiles the blessed shape", () => {
+test("output_marker compiles the blessed shape", () => {
   const compiled = compile({ type: "output_marker", command: "make build", marker: "done" })
   expect(compiled.observe).toBe("make build 2>&1")
   expect(compiled.predicate).toBe(
@@ -78,7 +80,7 @@ POSIX("output_marker survives shell-hostile markers", async () => {
   })
 })
 
-POSIX("output_marker refuses empty and multi-line markers", () => {
+test("output_marker refuses empty and multi-line markers", () => {
   expect(SleepCheck.compileCheck({ type: "output_marker", command: "x", marker: "" })).toMatchObject({ ok: false })
   expect(SleepCheck.compileCheck({ type: "output_marker", command: "x", marker: "a\nb" })).toMatchObject({
     ok: false,
@@ -114,7 +116,7 @@ POSIX("file_contains handles paths with spaces", async () => {
   })
 })
 
-POSIX("file_contains refuses empty path and pattern", () => {
+test("file_contains refuses empty path and pattern", () => {
   expect(SleepCheck.compileCheck({ type: "file_contains", path: "", pattern: "x" })).toMatchObject({ ok: false })
   expect(SleepCheck.compileCheck({ type: "file_contains", path: "/x", pattern: "" })).toMatchObject({ ok: false })
 })
@@ -123,7 +125,7 @@ POSIX("file_contains refuses empty path and pattern", () => {
 // process_exited
 // ---------------------------------------------------------------------------
 
-POSIX("process_exited compiles the bracket-escaped shape", () => {
+test("process_exited compiles the bracket-escaped shape", () => {
   const compiled = compile({ type: "process_exited", pattern: "work.sh" })
   expect(compiled.observe).toBe(`pgrep -f '[w]ork.sh' 2>/dev/null || true`)
   expect(compiled.predicate).toBe(`grep -q . && { echo still running; exit 1; }; echo process exited`)
@@ -146,7 +148,7 @@ POSIX("process_exited tracks a real process from running to exited", async () =>
   expect(await judge(compiled)).toMatchObject({ kind: "met" })
 })
 
-POSIX("process_exited refuses patterns the bracket escape cannot make safe", () => {
+test("process_exited refuses patterns the bracket escape cannot make safe", () => {
   for (const pattern of ["", "-foo", "^foo", "\\foo", "[f]oo", "/usr/bin/foo", "foo("]) {
     const result = SleepCheck.compileCheck({ type: "process_exited", pattern })
     expect(result.ok).toBe(false)
@@ -178,7 +180,7 @@ curlIt("url_status fires on the expected status and waits on others", async () =
   }
 })
 
-POSIX("url_status refuses non-http urls and non-status codes", () => {
+test("url_status refuses non-http urls and non-status codes", () => {
   expect(SleepCheck.compileCheck({ type: "url_status", url: "ftp://x", expect: 200 })).toMatchObject({ ok: false })
   expect(SleepCheck.compileCheck({ type: "url_status", url: "example.com", expect: 200 })).toMatchObject({
     ok: false,
@@ -217,7 +219,7 @@ POSIX("file_quiet treats a missing file as quiet and fabricates its own met exam
   expect(classifyCheck(await sh(compiled.predicate, compiled.met_example))).toMatchObject({ kind: "met" })
 })
 
-POSIX("file_quiet embeds engine-generated clock arithmetic the agent never wrote", () => {
+test("file_quiet embeds engine-generated clock arithmetic the agent never wrote", () => {
   const compiled = compile({ type: "file_quiet", path: "/x", seconds: 30 })
   expect(compiled.predicate).toContain("date +%s")
   // conditionClock must therefore gate custom predicates only — a typed
@@ -225,7 +227,7 @@ POSIX("file_quiet embeds engine-generated clock arithmetic the agent never wrote
   expect(conditionClock(compiled.predicate)).toContain("$(date")
 })
 
-POSIX("file_quiet refuses multi-line paths", () => {
+test("file_quiet refuses multi-line paths", () => {
   expect(SleepCheck.compileCheck({ type: "file_quiet", path: "a\nb", seconds: 30 })).toMatchObject({ ok: false })
 })
 
@@ -251,7 +253,7 @@ test("custom passes the triple through verbatim", () => {
 // Arm-time gate invariants over every typed shape
 // ---------------------------------------------------------------------------
 
-POSIX("every compiled typed check passes the arm-time shell gates", () => {
+test("every compiled typed check passes the arm-time shell gates", () => {
   const checks: SleepCheck.Check[] = [
     { type: "output_marker", command: "make build", marker: "done" },
     { type: "file_contains", path: "/var/log/build.log", pattern: "done" },
@@ -263,6 +265,25 @@ POSIX("every compiled typed check passes the arm-time shell gates", () => {
     const compiled = compile(check)
     expect(conditionSelfMatch(compiled.observe)).toBeUndefined()
     expect(conditionSelfMatch(compiled.predicate)).toBeUndefined()
+  }
+})
+
+test("native typed predicates satisfy the arm-time proof on every platform", () => {
+  const liveStates = [
+    { check: { type: "output_marker" as const, command: "x", marker: "done" }, live: "still building" },
+    { check: { type: "file_contains" as const, path: "x.log", pattern: "done" }, live: "no marker here" },
+    { check: { type: "process_exited" as const, pattern: "worker" }, live: "1234 node worker.js" },
+    { check: { type: "url_status" as const, url: "http://x", expect: 200 }, live: "503" },
+    {
+      check: { type: "file_quiet" as const, path: "x.log", seconds: 300 },
+      live: String(Math.floor(Date.now() / 1000)),
+    },
+  ]
+  for (const { check, live } of liveStates) {
+    expect(SleepEval.isTypedCheck(check)).toBe(true)
+    const compiled = compile(check)
+    expect(classifyCheck(SleepEval.judgeTyped(check, compiled.met_example))).toMatchObject({ kind: "met" })
+    expect(classifyCheck(SleepEval.judgeTyped(check, live))).toMatchObject({ kind: "unmet" })
   }
 })
 

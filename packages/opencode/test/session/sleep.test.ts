@@ -12,6 +12,7 @@ import { ProviderV2 } from "@opencode-ai/core/provider"
 import { expect, test } from "bun:test"
 import { Cause, Effect, Exit, Layer } from "effect"
 import { eq } from "drizzle-orm"
+import { utimes } from "node:fs/promises"
 import path from "path"
 import { Config } from "@/config/config"
 import type * as Tool from "@/tool/tool"
@@ -1627,15 +1628,6 @@ toolIt.instance(
       const until = yield* SleepUntilTool
       const untilDef = yield* until.init()
 
-      if (process.platform === "win32") {
-        const platform = yield* untilDef
-          .execute({ check: { type: "process_exited", pattern: "worker" }, description: "worker exits" }, ctx)
-          .pipe(Effect.exit)
-        expect(toolDieMessage(platform)).toContain("typed checks compile to POSIX sh")
-        expect(yield* scheduler.get(sessionID)).toBeUndefined()
-        return
-      }
-
       const refused = yield* untilDef
         .execute({ check: { type: "process_exited", pattern: "-foo" }, description: "worker exits" }, ctx)
         .pipe(Effect.exit)
@@ -1655,6 +1647,218 @@ toolIt.instance(
         .pipe(Effect.exit)
       expect(toolDieMessage(silentGrep)).toContain("refused to arm")
       expect(toolDieMessage(silentGrep)).toContain("output_marker")
+      expect(yield* scheduler.get(sessionID)).toBeUndefined()
+    }),
+  30_000,
+)
+
+toolIt.instance(
+  "typed checks are evaluated natively and fire across platforms",
+  () =>
+    Effect.gen(function* () {
+      const test = yield* TestInstance
+      const db = (yield* Database.Service).db
+      const scheduler = yield* SessionSleepScheduler.Service
+      const until = yield* SleepUntilTool
+      const untilDef = yield* until.init()
+
+      const dueAgain = (id: string) =>
+        db
+          .update(SessionSleepTable)
+          .set({ next_check_at: Date.now() - 1 })
+          .where(eq(SessionSleepTable.id, id))
+          .run()
+          .pipe(Effect.orDie)
+
+      // output_marker: the command is re-run through the platform shell, while
+      // the marker match and verdict are native.
+      const markerScript = path.join(test.directory, "marker.js")
+      const markerFlag = path.join(test.directory, "marker.flag")
+      yield* Effect.promise(() =>
+        Bun.write(
+          markerScript,
+          `const fs = require("node:fs")\nconsole.log(fs.existsSync(process.argv[2]) ? "DEPLOY_COMPLETE" : "building")\n`,
+        ),
+      )
+      const markerSession = SessionID.make("ses_native_marker")
+      yield* insertSession(db, markerSession)
+      const markerCtx = typedCtx(markerSession)
+      const markerArmed = yield* untilDef.execute(
+        {
+          check: {
+            type: "output_marker",
+            command: `"${process.execPath}" "${markerScript}" "${markerFlag}"`,
+            marker: "DEPLOY_COMPLETE",
+          },
+          description: "deploy finishes",
+        },
+        markerCtx,
+      )
+      expect(markerArmed.output).toContain("Sleep armed")
+      const markerTrigger = yield* scheduler.get(markerSession)
+      yield* scheduler.flush()
+      const markerPending = yield* SessionSleep.byID(db, markerTrigger!.id)
+      expect(markerPending?.status).toBe("pending")
+      expect(markerPending?.lastOutput).toContain("waiting for DEPLOY_COMPLETE in command output")
+      expect(markerPending?.lastOutput).toContain("building")
+      yield* Effect.promise(() => Bun.write(markerFlag, "x"))
+      yield* dueAgain(markerTrigger!.id)
+      yield* scheduler.flush()
+      const markerFired = yield* pollWithTimeout(
+        Effect.gen(function* () {
+          const row = yield* SessionSleep.byID(db, markerTrigger!.id)
+          return row?.status === "fired" ? row : undefined
+        }),
+        "native output_marker trigger never fired",
+        "30 seconds",
+      )
+      expect(markerFired.lastOutput).toContain("done: DEPLOY_COMPLETE")
+
+      // file_contains: native tail read of the last 200 lines.
+      const fileSession = SessionID.make("ses_native_file")
+      yield* insertSession(db, fileSession)
+      const fileCtx = typedCtx(fileSession)
+      const log = path.join(test.directory, "native-file.log")
+      yield* Effect.promise(() => Bun.write(log, "started\n"))
+      const fileArmed = yield* untilDef.execute(
+        { check: { type: "file_contains", path: log, pattern: "target-token" }, description: "token appears" },
+        fileCtx,
+      )
+      expect(fileArmed.output).toContain("Sleep armed")
+      const fileTrigger = yield* scheduler.get(fileSession)
+      yield* scheduler.flush()
+      expect((yield* SessionSleep.byID(db, fileTrigger!.id))?.lastOutput).toContain("started")
+      yield* Effect.promise(() => Bun.write(log, "started\ntarget-token\n"))
+      yield* dueAgain(fileTrigger!.id)
+      yield* scheduler.flush()
+      const fileFired = yield* pollWithTimeout(
+        Effect.gen(function* () {
+          const row = yield* SessionSleep.byID(db, fileTrigger!.id)
+          return row?.status === "fired" ? row : undefined
+        }),
+        "native file_contains trigger never fired",
+        "30 seconds",
+      )
+      expect(fileFired.lastOutput).toContain("done: target-token found")
+
+      // file_quiet: native mtime comparison, no date/stat shell tools.
+      const quietSession = SessionID.make("ses_native_quiet")
+      yield* insertSession(db, quietSession)
+      const quietCtx = typedCtx(quietSession)
+      const quietLog = path.join(test.directory, "native-quiet.log")
+      yield* Effect.promise(() => Bun.write(quietLog, "active\n"))
+      const quietArmed = yield* untilDef.execute(
+        { check: { type: "file_quiet", path: quietLog, seconds: 30 }, description: "log goes quiet" },
+        quietCtx,
+      )
+      expect(quietArmed.output).toContain("Sleep armed")
+      const quietTrigger = yield* scheduler.get(quietSession)
+      const past = new Date(Date.now() - 120_000)
+      yield* Effect.promise(() => utimes(quietLog, past, past))
+      yield* scheduler.flush()
+      const quietFired = yield* pollWithTimeout(
+        Effect.gen(function* () {
+          const row = yield* SessionSleep.byID(db, quietTrigger!.id)
+          return row?.status === "fired" ? row : undefined
+        }),
+        "native file_quiet trigger never fired",
+        "30 seconds",
+      )
+      expect(quietFired.lastOutput).toContain("quiet: no write for")
+
+      // url_status: native HTTP status check (no curl binary needed).
+      let status = 500
+      const server = Bun.serve({ port: 0, fetch: () => new Response("x", { status }) })
+      try {
+        const urlSession = SessionID.make("ses_native_url")
+        yield* insertSession(db, urlSession)
+        const urlCtx = typedCtx(urlSession)
+        const urlArmed = yield* untilDef.execute(
+          {
+            check: { type: "url_status", url: `http://127.0.0.1:${server.port}/health`, expect: 201 },
+            description: "health returns 201",
+          },
+          urlCtx,
+        )
+        expect(urlArmed.output).toContain("Sleep armed")
+        const urlTrigger = yield* scheduler.get(urlSession)
+        status = 201
+        yield* scheduler.flush()
+        const urlFired = yield* pollWithTimeout(
+          Effect.gen(function* () {
+            const row = yield* SessionSleep.byID(db, urlTrigger!.id)
+            return row?.status === "fired" ? row : undefined
+          }),
+          "native url_status trigger never fired",
+          "30 seconds",
+        )
+        expect(urlFired.lastOutput).toContain("url status 201")
+      } finally {
+        void server.stop(true)
+      }
+
+      // process_exited: native process enumeration against the real process list.
+      const token = `sleepwatch${Date.now()}`
+      const child = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000)", token], {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+      })
+      try {
+        const procSession = SessionID.make("ses_native_proc")
+        yield* insertSession(db, procSession)
+        const procCtx = typedCtx(procSession)
+        const procArmed = yield* untilDef.execute(
+          { check: { type: "process_exited", pattern: token }, description: "worker exits" },
+          procCtx,
+        )
+        expect(procArmed.output).toContain("Sleep armed")
+        expect(procArmed.output).toContain(token)
+        const procTrigger = yield* scheduler.get(procSession)
+        child.kill()
+        yield* Effect.promise(() => child.exited)
+        yield* scheduler.flush()
+        const procFired = yield* pollWithTimeout(
+          Effect.gen(function* () {
+            const row = yield* SessionSleep.byID(db, procTrigger!.id)
+            return row?.status === "fired" ? row : undefined
+          }),
+          "native process_exited trigger never fired",
+          "30 seconds",
+        )
+        expect(procFired.lastOutput).toContain("process exited")
+      } finally {
+        child.kill()
+        yield* Effect.promise(() => child.exited)
+      }
+    }),
+  90_000,
+)
+
+toolIt.instance(
+  "sleep_until refuses a typed output_marker whose command is missing",
+  () =>
+    Effect.gen(function* () {
+      yield* TestInstance
+      const sessionID = SessionID.make("ses_tool_typed_broken")
+      const db = (yield* Database.Service).db
+      yield* insertSession(db, sessionID)
+      const scheduler = yield* SessionSleepScheduler.Service
+      const ctx = typedCtx(sessionID)
+      const until = yield* SleepUntilTool
+      const untilDef = yield* until.init()
+
+      const refused = yield* untilDef
+        .execute(
+          {
+            check: { type: "output_marker", command: "opencode-sleep-missing-typed", marker: "done" },
+            description: "broken typed observe",
+          },
+          ctx,
+        )
+        .pipe(Effect.exit)
+      expect(toolDieMessage(refused)).toContain("refused to arm")
+      expect(toolDieMessage(refused)).toContain("observe is broken")
       expect(yield* scheduler.get(sessionID)).toBeUndefined()
     }),
   30_000,

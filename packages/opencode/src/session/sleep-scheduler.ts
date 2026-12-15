@@ -1,6 +1,5 @@
 export * as SessionSleepScheduler from "./sleep-scheduler"
 
-import { ChildProcess } from "effect/unstable/process"
 import { Context, Duration, Effect, Layer, Schedule } from "effect"
 import { Database, Database as DatabaseNode } from "@opencode-ai/core/database/database"
 import { AppProcess } from "@opencode-ai/core/process"
@@ -13,6 +12,13 @@ import { SupervisedLoop } from "@/effect/supervised"
 import type { Config } from "@/config/config"
 import { SleepCheck } from "@/tool/sleep-check"
 import { SessionStatus } from "./status"
+import { SleepEval } from "./sleep-eval"
+
+export const classifyCheck = SleepEval.classifyCheck
+export const observeProblem = SleepEval.observeProblem
+export type CheckResult = SleepEval.CheckResult
+export type CheckOutcome = SleepEval.CheckOutcome
+export type CheckVerdict = SleepEval.CheckVerdict
 
 /** How often the scheduler scans for due checks. */
 const TICK = "5 seconds"
@@ -28,81 +34,7 @@ const WATCHDOG = "30 seconds"
  */
 const STALL_AFTER_MS = 60_000
 
-const MAX_CAPTURE_BYTES = 64 * 1024
 const PROBE_TIMEOUT_MS = 30_000
-
-const defaultShell = () => (process.platform === "win32" ? (process.env.COMSPEC ?? "cmd.exe") : "/bin/sh")
-
-const isTimeout = (error: AppProcess.AppProcessError) =>
-  error.cause instanceof Error && error.cause.message === "Timed out"
-
-export interface CheckResult {
-  readonly exitCode?: number
-  readonly output: string
-  readonly timedOut: boolean
-}
-
-/** One evaluated check: the verdict plus the output worth showing the session. */
-export interface CheckOutcome {
-  readonly verdict: CheckVerdict
-  readonly output: string
-}
-
-/**
- * cmd.exe and PowerShell both report a missing command with "is not recognized"
- * (and cmd collapses the error to exit code 1, indistinguishable from "not met"
- * by exit code alone); POSIX shells print "command not found" and exit 127.
- */
-const COMMAND_NOT_FOUND_PATTERNS = ["is not recognized", "command not found"]
-
-export type CheckVerdict =
-  | { readonly kind: "met" }
-  | { readonly kind: "unmet" }
-  | { readonly kind: "broken"; readonly reason: string }
-
-/**
- * Interprets one check result against the sleep_until contract (exit 0 = met,
- * exit 1 = not met, anything else = broken). An unmet check must also prove it
- * is alive by producing output: a silent exit 1 is indistinguishable from a
- * dead or mis-suppressed check, so it counts as broken — which the arm-time
- * probe gate turns into a refusal to arm. Shared by the probe gate and the
- * background loop so both agree on what "broken" means.
- */
-export const classifyCheck = (result: CheckResult): CheckVerdict => {
-  if (result.timedOut) return { kind: "broken", reason: "the check timed out" }
-  if (result.exitCode === undefined)
-    return { kind: "broken", reason: result.output.trim() || "the check failed to run" }
-  if (result.exitCode === 0) return { kind: "met" }
-  if (result.exitCode === 127) return { kind: "broken", reason: "command not found (exit code 127)" }
-  if (COMMAND_NOT_FOUND_PATTERNS.some((pattern) => result.output.includes(pattern)))
-    return { kind: "broken", reason: `command not found (the shell reported it, exit code ${result.exitCode})` }
-  if (result.exitCode === 1) {
-    if (result.output.trim().length === 0)
-      return {
-        kind: "broken",
-        reason:
-          'silent check: exit 1 with no output. A healthy condition prints progress when unmet, e.g. append `|| echo "still waiting"` — a silent exit 1 is indistinguishable from a dead check.',
-      }
-    return { kind: "unmet" }
-  }
-  return { kind: "broken", reason: `exit code ${result.exitCode} (valid conditions exit 0 or 1)` }
-}
-
-/**
- * Judges the observe stage of a state check, whose exit code is meaningless —
- * it only prints the state document (e.g. `grep -q pattern file` legitimately
- * exits 1 when the pattern is absent). Broken therefore means "produced no
- * state at all": timeout, spawn failure, or a missing command. Returns the
- * problem, or undefined when the observe ran fine.
- */
-export const observeProblem = (result: CheckResult): string | undefined => {
-  if (result.timedOut) return "the observe timed out"
-  if (result.exitCode === undefined) return result.output.trim() || "the observe failed to run"
-  if (result.exitCode === 127) return "command not found (exit code 127)"
-  if (COMMAND_NOT_FOUND_PATTERNS.some((pattern) => result.output.includes(pattern)))
-    return `command not found (the shell reported it, exit code ${result.exitCode})`
-  return undefined
-}
 
 export interface ArmInput {
   readonly sessionID: SessionSchema.ID
@@ -150,6 +82,27 @@ export interface Interface {
     readonly timeoutMs?: number
     readonly stdin?: string
   }) => Effect.Effect<CheckResult>
+  /**
+   * Observe stage of a typed or custom check: typed variants evaluate natively
+   * (cross-platform), custom checks run their shell observe.
+   */
+  readonly observeCheck: (input: {
+    readonly check: SleepCheck.Check
+    readonly cwd: string
+    readonly shell?: string
+    readonly timeoutMs?: number
+  }) => Effect.Effect<CheckResult>
+  /**
+   * Predicate stage of a typed or custom check against a state document:
+   * typed variants judge natively, custom checks run their shell predicate.
+   */
+  readonly judgeCheck: (input: {
+    readonly check: SleepCheck.Check
+    readonly state: string
+    readonly cwd: string
+    readonly shell?: string
+    readonly timeoutMs?: number
+  }) => Effect.Effect<CheckResult>
   /** Drains all due checks now instead of waiting for the next tick. */
   readonly flush: () => Effect.Effect<void>
 }
@@ -158,89 +111,6 @@ export class Service extends Context.Service<Service, Interface>()("@opencode/Se
 
 const tail = (output: string, max: number) =>
   output.length <= max ? output : `…${output.slice(-max)}`
-
-export const runCheck = Effect.fn("SessionSleepScheduler.runCheck")(function* (
-  appProcess: AppProcess.Interface,
-  input: {
-    readonly condition: string
-    readonly cwd: string
-    readonly shell?: string
-    readonly timeoutMs: number
-    /** Text piped into the check's stdin (state documents, met examples). */
-    readonly stdin?: string
-  },
-) {
-  const command = ChildProcess.make(input.condition, [], {
-    cwd: input.cwd,
-    shell: input.shell ?? defaultShell(),
-    stdin: "ignore",
-    detached: process.platform !== "win32",
-    forceKillAfter: Duration.seconds(3),
-  })
-  return yield* appProcess
-    .run(command, {
-      combineOutput: true,
-      timeout: Duration.millis(input.timeoutMs),
-      maxOutputBytes: MAX_CAPTURE_BYTES,
-      ...(input.stdin === undefined ? {} : { stdin: input.stdin }),
-    })
-    .pipe(
-      Effect.map((result) => ({
-        exitCode: result.exitCode,
-        output: result.output?.toString("utf8") ?? "",
-        timedOut: false,
-      })),
-      Effect.catchTag("AppProcessError", (error) =>
-        Effect.succeed({
-          exitCode: undefined,
-          output: isTimeout(error) ? "check timed out" : String(error.cause ?? error),
-          timedOut: isTimeout(error),
-        }),
-      ),
-    )
-})
-
-/**
- * Evaluates a state trigger: observe prints the current state document, then
- * the predicate judges it on stdin. The two stages split the check budget.
- * The combined output pairs the predicate's progress line with the state
- * document, so `sleep_status` and the wake message carry the actual state.
- */
-export const runStateCheck = Effect.fn("SessionSleepScheduler.runStateCheck")(function* (
-  appProcess: AppProcess.Interface,
-  input: {
-    readonly observe: string
-    readonly predicate: string
-    readonly cwd: string
-    readonly shell?: string
-    readonly timeoutMs: number
-  },
-) {
-  const budget = Math.max(Math.floor(input.timeoutMs / 2), 5_000)
-  const options = {
-    cwd: input.cwd,
-    ...(input.shell === undefined ? {} : { shell: input.shell }),
-  }
-  const observed = yield* runCheck(appProcess, { condition: input.observe, ...options, timeoutMs: budget })
-  const problem = observeProblem(observed)
-  if (problem !== undefined)
-    return { verdict: { kind: "broken" as const, reason: problem }, output: observed.output }
-  const judged = yield* runCheck(appProcess, {
-    condition: input.predicate,
-    ...options,
-    timeoutMs: budget,
-    stdin: observed.output,
-  })
-  const verdict = classifyCheck(judged)
-  const progress = judged.output.trim()
-  const state = observed.output.trim()
-  return {
-    verdict,
-    output: [progress.length > 0 ? progress : undefined, state.length > 0 ? `[state]\n${state}` : undefined]
-      .filter(Boolean)
-      .join("\n\n"),
-  }
-})
 
 /**
  * Global trigger scheduler. Owns the poll loop that turns armed
@@ -264,7 +134,35 @@ const layer = Layer.effect(
     const appProcess = yield* AppProcess.Service
 
     const probe: Interface["probe"] = (input) =>
-      runCheck(appProcess, { ...input, timeoutMs: input.timeoutMs ?? PROBE_TIMEOUT_MS })
+      SleepEval.runShell(appProcess, { ...input, timeoutMs: input.timeoutMs ?? PROBE_TIMEOUT_MS })
+
+    const observeCheck: Interface["observeCheck"] = (input) => {
+      const timeoutMs = input.timeoutMs ?? PROBE_TIMEOUT_MS
+      if (SleepEval.isTypedCheck(input.check))
+        return SleepEval.observeTyped(appProcess, input.check, {
+          cwd: input.cwd,
+          ...(input.shell === undefined ? {} : { shell: input.shell }),
+          timeoutMs,
+        })
+      return SleepEval.runShell(appProcess, {
+        condition: input.check.observe,
+        cwd: input.cwd,
+        ...(input.shell === undefined ? {} : { shell: input.shell }),
+        timeoutMs,
+      })
+    }
+
+    const judgeCheck: Interface["judgeCheck"] = (input) => {
+      const timeoutMs = input.timeoutMs ?? PROBE_TIMEOUT_MS
+      if (SleepEval.isTypedCheck(input.check)) return Effect.succeed(SleepEval.judgeTyped(input.check, input.state))
+      return SleepEval.runShell(appProcess, {
+        condition: input.check.predicate,
+        cwd: input.cwd,
+        ...(input.shell === undefined ? {} : { shell: input.shell }),
+        timeoutMs,
+        stdin: input.state,
+      })
+    }
 
     /**
      * Watchdog heartbeat: refreshed whenever the loop scans, claims, or
@@ -293,14 +191,15 @@ const layer = Layer.effect(
       if (yield* SessionSleep.reverted(db, row.sessionID)) return
       if (!(yield* SessionSleep.claimCheck(db, row.id, now))) return
       const outcome = SessionSleep.isStateTrigger(row)
-        ? yield* runStateCheck(appProcess, {
+        ? yield* SleepEval.runStateCheck(appProcess, {
             observe: row.observe,
             predicate: row.predicate,
+            ...(row.variant === undefined ? {} : { variant: row.variant }),
             cwd: row.cwd,
             ...(row.shell === undefined ? {} : { shell: row.shell }),
             timeoutMs: row.checkTimeoutMs,
           })
-        : yield* runCheck(appProcess, {
+        : yield* SleepEval.runShell(appProcess, {
             condition: row.condition,
             cwd: row.cwd,
             ...(row.shell === undefined ? {} : { shell: row.shell }),
@@ -475,6 +374,8 @@ const layer = Layer.effect(
         }),
       stopLoop: (sessionID) => SessionSleep.stopLoop(db, sessionID),
       probe,
+      observeCheck,
+      judgeCheck,
       flush: tick,
     })
   }),
