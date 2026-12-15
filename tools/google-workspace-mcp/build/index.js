@@ -53,6 +53,19 @@ const TOOL_DEFINITIONS = [
         },
     },
     {
+        name: 'extract_email_attachments',
+        description: 'Extract non-image attachment parts (PDFs, Word/Excel/PowerPoint, archives, ...) from an email and save them to disk as files. Returns local file paths so they can be opened with file tools. Inline images are skipped (use extract_email_images); set includeImages=true to also save them.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                messageId: { type: 'string', description: 'Gmail message ID' },
+                directory: { type: 'string', description: 'Target directory for the saved attachments (optional; defaults to a per-message folder under the system temp dir)' },
+                includeImages: { type: 'boolean', description: 'Also extract image/* parts (default false; images have their own extract_email_images tool)' },
+            },
+            required: ['messageId'],
+        },
+    },
+    {
         name: 'send_email',
         description: 'Send a new email (supports optional file attachments)',
         inputSchema: {

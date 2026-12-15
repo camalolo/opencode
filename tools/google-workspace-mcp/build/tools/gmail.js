@@ -31,6 +31,23 @@ const IMAGE_EXT_BY_MIME = {
     'image/heic': '.heic',
     'image/heif': '.heif',
 };
+const EXT_BY_MIME = {
+    'application/pdf': '.pdf',
+    'application/json': '.json',
+    'application/zip': '.zip',
+    'application/msword': '.doc',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+    'application/vnd.ms-excel': '.xls',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+    'application/vnd.ms-powerpoint': '.ppt',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx',
+    'text/plain': '.txt',
+    'text/csv': '.csv',
+    'text/html': '.html',
+    'text/calendar': '.ics',
+    'message/rfc822': '.eml',
+    'application/ics': '.ics',
+};
 const safeFilename = (name) => path.basename((name || '').replace(/[/\\]/g, '_')).trim();
 const getPartHeader = (part, name) => part.headers?.find(h => h.name?.toLowerCase() === name.toLowerCase())?.value || '';
 const encodeBase64Url = (input) => Buffer.from(input)
@@ -381,6 +398,91 @@ export function registerGmailTools(auth) {
                 directory: images.length ? targetDir : null,
                 images,
                 ...(embedded.length ? { _embed_images: embedded } : {}),
+            };
+        },
+        // Extract non-image attachment parts (PDFs, documents, archives, ...) to disk as files.
+        // Image parts are handled by extract_email_images; set includeImages to also save them.
+        extract_email_attachments: async (args) => {
+            const { messageId, directory, includeImages = false } = args;
+            const message = await gmail.users.messages.get({
+                userId: 'me',
+                id: messageId,
+                format: 'full',
+            });
+            const attachmentParts = [];
+            const walkParts = (part) => {
+                if (!part)
+                    return;
+                const isImage = part.mimeType?.startsWith('image/');
+                const isAttachment = Boolean(part.filename) || Boolean(part.body?.attachmentId)
+                    || /attachment/i.test(getPartHeader(part, 'content-disposition'));
+                if (isAttachment && (includeImages || !isImage))
+                    attachmentParts.push(part);
+                for (const child of part.parts || []) walkParts(child);
+            };
+            walkParts(message.data.payload);
+            if (!attachmentParts.length) {
+                return {
+                    id: message.data.id,
+                    count: 0,
+                    directory: null,
+                    attachments: [],
+                };
+            }
+            const targetDir = path.resolve(directory || path.join(os.tmpdir(), 'email-attachments', message.data.id));
+            const usedNames = new Set();
+            const uniqueName = (name) => {
+                if (!usedNames.has(name)) {
+                    usedNames.add(name);
+                    return name;
+                }
+                const ext = path.extname(name);
+                const stem = name.slice(0, name.length - ext.length);
+                let n = 1;
+                while (usedNames.has(`${stem}-${n}${ext}`))
+                    n += 1;
+                const candidate = `${stem}-${n}${ext}`;
+                usedNames.add(candidate);
+                return candidate;
+            };
+            const attachments = [];
+            for (const [index, part] of attachmentParts.entries()) {
+                let data = part.body?.data;
+                if (part.body?.attachmentId) {
+                    // Large parts only carry an attachmentId; the bytes live behind a
+                    // separate attachments.get call.
+                    const attachment = await gmail.users.messages.attachments.get({
+                        userId: 'me',
+                        messageId: message.data.id,
+                        id: part.body.attachmentId,
+                    });
+                    data = attachment.data.data;
+                }
+                if (!data)
+                    continue;
+                const buffer = Buffer.from(data, 'base64');
+                const contentId = getPartHeader(part, 'content-id').replace(/^<|>$/g, '').trim();
+                const filename = uniqueName(safeFilename(part.filename)
+                    || (contentId ? `${safeFilename(contentId)}${EXT_BY_MIME[part.mimeType] || ''}` : '')
+                    || `attachment-${index + 1}${EXT_BY_MIME[part.mimeType] || '.bin'}`);
+                const filePath = path.join(targetDir, filename);
+                await fs.mkdir(targetDir, { recursive: true });
+                await fs.writeFile(filePath, buffer);
+                attachments.push({
+                    filename,
+                    path: filePath,
+                    mimeType: part.mimeType || null,
+                    size: buffer.length,
+                    contentId: contentId || null,
+                    inline: !/attachment/i.test(getPartHeader(part, 'content-disposition')),
+                });
+            }
+            return {
+                id: message.data.id,
+                threadId: message.data.threadId,
+                count: attachments.length,
+                directory: attachments.length ? targetDir : null,
+                attachments,
             };
         },
         // Send email

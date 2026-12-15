@@ -44,6 +44,15 @@ eviction or any upstream version bump. This copy is tracked and deploys with the
     `embedded: false`.
   - `read_email` now returns an `attachments` array (filename, mimeType, size,
     attachmentId, inline flag) so the model can see images exist before extracting.
+- `build/tools/gmail.js` — attachment extraction (2026-12-15):
+  - New `extract_email_attachments` tool: walks the MIME tree for non-image
+    attachments (filename, `attachmentId`, or `Content-Disposition: attachment`),
+    fetches large parts via `attachments.get`, and writes them to disk (optional
+    `directory` arg, default `<tmpdir>/email-attachments/<messageId>`).
+    `includeImages` (default false) also saves `image/*` parts. Filenames come
+    from the part, the Content-ID, or `attachment-N.<ext>`; collisions get `-N`
+    suffixes. Returns local paths for the agent's file tools.
+  - `build/index.js` — matching `extract_email_attachments` schema/description.
 - `build/index.js` — matching input schemas/descriptions for the above; the
   `call_tool` handler strips `_embed_images` from the JSON text block and
   re-emits it as MCP image content blocks.
