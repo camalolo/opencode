@@ -47,6 +47,13 @@ export const FileContains = Schema.Struct({
   }),
 })
 
+export const FileExists = Schema.Struct({
+  type: Schema.Literal("file_exists"),
+  path: Schema.String.annotate({
+    description: "File or directory path that must exist (follows symlinks).",
+  }),
+})
+
 export const ProcessExited = Schema.Struct({
   type: Schema.Literal("process_exited"),
   pattern: Schema.String.annotate({
@@ -63,6 +70,10 @@ export const UrlStatus = Schema.Struct({
   expect: Schema.Number.annotate({
     description: "HTTP status code that means done (100-599).",
   }),
+  body_contains: Schema.optional(Schema.String).annotate({
+    description:
+      "Optional fixed string (not a regex) the response body must also contain. Single line. Searches the first 64 KiB of the body.",
+  }),
 })
 
 export const FileQuiet = Schema.Struct({
@@ -72,6 +83,16 @@ export const FileQuiet = Schema.Struct({
   }),
   seconds: PositiveInt.annotate({
     description: "The file must be unwritten for at least this many seconds.",
+  }),
+})
+
+export const PortOpen = Schema.Struct({
+  type: Schema.Literal("port_open"),
+  host: Schema.String.annotate({
+    description: "Host to connect to: hostname or IP address, without scheme or brackets (e.g. 127.0.0.1, localhost, ::1).",
+  }),
+  port: PositiveInt.annotate({
+    description: "TCP port (1-65535) that must accept a connection.",
   }),
 })
 
@@ -88,7 +109,16 @@ export const CustomCheck = Schema.Struct({
   }),
 })
 
-export const Check = Schema.Union([OutputMarker, FileContains, ProcessExited, UrlStatus, FileQuiet, CustomCheck]).annotate({
+export const Check = Schema.Union([
+  OutputMarker,
+  FileContains,
+  FileExists,
+  ProcessExited,
+  UrlStatus,
+  FileQuiet,
+  PortOpen,
+  CustomCheck,
+]).annotate({
   description:
     "What to wait for. Prefer a typed check (evaluated natively on every platform); use custom only when no typed check fits.",
   discriminator: "type",
@@ -173,12 +203,16 @@ export const compileCheck = (check: Check): CompiledCheck => {
       return outputMarker(check)
     case "file_contains":
       return fileContains(check)
+    case "file_exists":
+      return fileExists(check)
     case "process_exited":
       return processExited(check)
     case "url_status":
       return urlStatus(check)
     case "file_quiet":
       return fileQuiet(check)
+    case "port_open":
+      return portOpen(check)
     case "custom":
       return {
         ok: true,
@@ -222,6 +256,20 @@ const fileContains = (check: Schema.Schema.Type<typeof FileContains>): CompiledC
   }
 }
 
+const fileExists = (check: Schema.Schema.Type<typeof FileExists>): CompiledCheck => {
+  const bad = singleLine(check.path, "path")
+  if (bad) return refuse(bad)
+  return {
+    ok: true,
+    compiled: {
+      observe: `if [ -e ${shquote(check.path)} ]; then echo yes; else echo no; fi`,
+      predicate: `[ "$(cat)" = yes ] && { echo ${shquote(`${check.path} exists`)}; exit 0; }; echo ${shquote(`waiting for ${check.path} to exist`)}; exit 1`,
+      met_example: "yes",
+      human: `${check.path} exists`,
+    },
+  }
+}
+
 /**
  * pgrep -f runs the condition text through `sh -c` (and ssh), so while the
  * check runs the full condition is some process's command line; an
@@ -255,20 +303,35 @@ const processExited = (check: Schema.Schema.Type<typeof ProcessExited>): Compile
   }
 }
 
+export const formatHostPort = (host: string, port: number) =>
+  host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`
+
 const urlStatus = (check: Schema.Schema.Type<typeof UrlStatus>): CompiledCheck => {
   if (!/^https?:\/\//.test(check.url)) return refuse("url must start with http:// or https://")
   if (!Number.isInteger(check.expect) || check.expect < 100 || check.expect > 599)
     return refuse(`expect must be an HTTP status code between 100 and 599 (got ${check.expect})`)
+  const badBody = check.body_contains === undefined ? undefined : singleLine(check.body_contains, "body_contains")
+  if (badBody) return refuse(badBody)
   // curl needs a bound well under the predicate's share of the check timeout
   // (half of check_timeout_seconds), or a hung server would eat the whole budget.
   const want = String(check.expect)
+  if (check.body_contains === undefined)
+    return {
+      ok: true,
+      compiled: {
+        observe: `curl -s -o /dev/null -w '%{http_code}' --max-time 12 ${shquote(check.url)}`,
+        predicate: `code=$(cat); [ "$code" = ${shquote(want)} ] && { echo url status ${want}; exit 0; }; echo url status: $code, waiting for ${want}; exit 1`,
+        met_example: want,
+        human: `${check.url} responds with status ${want}`,
+      },
+    }
   return {
     ok: true,
     compiled: {
-      observe: `curl -s -o /dev/null -w '%{http_code}' --max-time 12 ${shquote(check.url)}`,
-      predicate: `code=$(cat); [ "$code" = ${shquote(want)} ] && { echo url status ${want}; exit 0; }; echo url status: $code, waiting for ${want}; exit 1`,
-      met_example: want,
-      human: `${check.url} responds with status ${want}`,
+      observe: `tmp=$(mktemp); code=$(curl -s -o "$tmp" -w '%{http_code}' --max-time 12 ${shquote(check.url)}); printf '%s\\n' "$code"; cat "$tmp" 2>/dev/null; rm -f "$tmp"`,
+      predicate: `want=${shquote(want)}; IFS= read -r code; body=$(cat); if [ "$code" != "$want" ]; then echo "url status: $code, waiting for $want"; exit 1; fi; printf '%s' "$body" | grep -qF -- ${shquote(check.body_contains)} && { echo ${shquote(`url status ${want}, body contains ${JSON.stringify(check.body_contains)}`)}; exit 0; }; echo ${shquote(`url status ${want}, waiting for body to contain ${JSON.stringify(check.body_contains)}`)}; exit 1`,
+      met_example: `${want}\n${check.body_contains}`,
+      human: `${check.url} responds with status ${want} and body containing ${JSON.stringify(check.body_contains)}`,
     },
   }
 }
@@ -290,6 +353,25 @@ const fileQuiet = (check: Schema.Schema.Type<typeof FileQuiet>): CompiledCheck =
       predicate: `age=$(( $(date +%s) - $(cat) )); [ "$age" -ge ${check.seconds} ] && { echo quiet: no write for $age s; exit 0; }; echo last write $age s ago, waiting for ${check.seconds} s of quiet; exit 1`,
       met_example: "1",
       human: `${check.path} unwritten for ${check.seconds} s`,
+    },
+  }
+}
+
+const portOpen = (check: Schema.Schema.Type<typeof PortOpen>): CompiledCheck => {
+  const bad = singleLine(check.host, "host")
+  if (bad) return refuse(bad)
+  if (/\s/.test(check.host) || check.host.includes("/"))
+    return refuse("host must be a bare hostname or IP address (no scheme, path, or spaces)")
+  if (!Number.isInteger(check.port) || check.port < 1 || check.port > 65535)
+    return refuse(`port must be an integer between 1 and 65535 (got ${check.port})`)
+  const target = formatHostPort(check.host, check.port)
+  return {
+    ok: true,
+    compiled: {
+      observe: `nc -z -w 5 ${shquote(check.host)} ${check.port} >/dev/null 2>&1 && echo open || echo closed`,
+      predicate: `[ "$(cat)" = open ] && { echo ${shquote(`port ${target} open`)}; exit 0; }; echo ${shquote(`waiting for ${target} to accept connections`)}; exit 1`,
+      met_example: "open",
+      human: `${target} accepts TCP connections`,
     },
   }
 }

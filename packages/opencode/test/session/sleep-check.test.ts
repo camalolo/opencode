@@ -122,6 +122,28 @@ test("file_contains refuses empty path and pattern", () => {
 })
 
 // ---------------------------------------------------------------------------
+// file_exists
+// ---------------------------------------------------------------------------
+
+POSIX("file_exists fires once the path exists and waits before it does", async () => {
+  await using tmp = await tmpdir()
+  const target = path.join(tmp.path, "artifact.bin")
+  const compiled = compile({ type: "file_exists", path: target })
+  expect(await judge(compiled)).toMatchObject({ kind: "unmet" })
+
+  await writeFile(target, "x")
+  expect(await judge(compiled)).toMatchObject({ kind: "met" })
+
+  // Directories count as existing paths too.
+  expect(await judge(compile({ type: "file_exists", path: tmp.path }))).toMatchObject({ kind: "met" })
+})
+
+test("file_exists refuses empty and multi-line paths", () => {
+  expect(SleepCheck.compileCheck({ type: "file_exists", path: "" })).toMatchObject({ ok: false })
+  expect(SleepCheck.compileCheck({ type: "file_exists", path: "a\nb" })).toMatchObject({ ok: false })
+})
+
+// ---------------------------------------------------------------------------
 // process_exited
 // ---------------------------------------------------------------------------
 
@@ -192,6 +214,54 @@ test("url_status refuses non-http urls and non-status codes", () => {
   }
 })
 
+test("url_status body_contains refuses empty and multi-line markers", () => {
+  expect(
+    SleepCheck.compileCheck({ type: "url_status", url: "http://x", expect: 200, body_contains: "" }),
+  ).toMatchObject({ ok: false })
+  expect(
+    SleepCheck.compileCheck({ type: "url_status", url: "http://x", expect: 200, body_contains: "a\nb" }),
+  ).toMatchObject({ ok: false })
+})
+
+test("url_status decodes legacy and body_contains variants", () => {
+  expect(SleepCheck.decodeVariant(JSON.stringify({ type: "url_status", url: "http://x", expect: 200 }))).toEqual({
+    type: "url_status",
+    url: "http://x",
+    expect: 200,
+  })
+  expect(
+    SleepCheck.decodeVariant(
+      JSON.stringify({ type: "url_status", url: "http://x", expect: 200, body_contains: "ready" }),
+    ),
+  ).toMatchObject({ body_contains: "ready" })
+})
+
+curlIt("url_status body_contains waits for the body substring", async () => {
+  const server = Bun.serve({ port: 0, fetch: () => new Response("warming up", { status: 200 }) })
+  try {
+    const url = `http://127.0.0.1:${server.port}/page`
+    const unmet = compile({ type: "url_status", url, expect: 200, body_contains: "ready" })
+    expect(await judge(unmet)).toMatchObject({ kind: "unmet" })
+    const observed = await sh(unmet.observe)
+    expect(observed.output.startsWith("200\n")).toBe(true)
+    const judged = await sh(unmet.predicate, observed.output)
+    expect(judged.exitCode).toBe(1)
+    expect(judged.output).toContain("waiting for body to contain")
+    expect(classifyCheck(await sh(unmet.predicate, unmet.met_example))).toMatchObject({ kind: "met" })
+  } finally {
+    void server.stop(true)
+  }
+  const ready = Bun.serve({ port: 0, fetch: () => new Response("all ready now", { status: 200 }) })
+  try {
+    const url = `http://127.0.0.1:${ready.port}/page`
+    expect(await judge(compile({ type: "url_status", url, expect: 200, body_contains: "ready" }))).toMatchObject({
+      kind: "met",
+    })
+  } finally {
+    void ready.stop(true)
+  }
+})
+
 // ---------------------------------------------------------------------------
 // file_quiet
 // ---------------------------------------------------------------------------
@@ -232,6 +302,37 @@ test("file_quiet refuses multi-line paths", () => {
 })
 
 // ---------------------------------------------------------------------------
+// port_open
+// ---------------------------------------------------------------------------
+
+const ncIt = process.platform === "win32" || !Bun.which("nc") ? test.skip : test
+
+ncIt("port_open fires while a TCP port accepts connections and waits otherwise", async () => {
+  const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } })
+  const port = listener.port
+  try {
+    const compiled = compile({ type: "port_open", host: "127.0.0.1", port })
+    expect(await judge(compiled)).toMatchObject({ kind: "met" })
+  } finally {
+    listener.stop(true)
+  }
+  const closed = compile({ type: "port_open", host: "127.0.0.1", port })
+  expect(await judge(closed)).toMatchObject({ kind: "unmet" })
+})
+
+test("port_open validates host and port and formats IPv6 targets", () => {
+  for (const host of ["", "http://x", "a b", "host/path"]) {
+    expect(SleepCheck.compileCheck({ type: "port_open", host, port: 3000 })).toMatchObject({ ok: false })
+  }
+  for (const port of [0, -1, 65536, 3000.5]) {
+    expect(SleepCheck.compileCheck({ type: "port_open", host: "localhost", port })).toMatchObject({ ok: false })
+  }
+  expect(SleepCheck.formatHostPort("127.0.0.1", 3000)).toBe("127.0.0.1:3000")
+  expect(SleepCheck.formatHostPort("::1", 3000)).toBe("[::1]:3000")
+  expect(compile({ type: "port_open", host: "::1", port: 3000 }).human).toBe("[::1]:3000 accepts TCP connections")
+})
+
+// ---------------------------------------------------------------------------
 // custom passthrough
 // ---------------------------------------------------------------------------
 
@@ -257,9 +358,12 @@ test("every compiled typed check passes the arm-time shell gates", () => {
   const checks: SleepCheck.Check[] = [
     { type: "output_marker", command: "make build", marker: "done" },
     { type: "file_contains", path: "/var/log/build.log", pattern: "done" },
+    { type: "file_exists", path: "/var/log/build.done" },
     { type: "process_exited", pattern: "work.sh" },
     { type: "url_status", url: "https://example.com/health", expect: 200 },
+    { type: "url_status", url: "https://example.com/health", expect: 200, body_contains: "ready" },
     { type: "file_quiet", path: "/var/log/build.log", seconds: 300 },
+    { type: "port_open", host: "127.0.0.1", port: 3000 },
   ]
   for (const check of checks) {
     const compiled = compile(check)
@@ -272,12 +376,18 @@ test("native typed predicates satisfy the arm-time proof on every platform", () 
   const liveStates = [
     { check: { type: "output_marker" as const, command: "x", marker: "done" }, live: "still building" },
     { check: { type: "file_contains" as const, path: "x.log", pattern: "done" }, live: "no marker here" },
+    { check: { type: "file_exists" as const, path: "x.log" }, live: "no" },
     { check: { type: "process_exited" as const, pattern: "worker" }, live: "1234 node worker.js" },
     { check: { type: "url_status" as const, url: "http://x", expect: 200 }, live: "503" },
+    {
+      check: { type: "url_status" as const, url: "http://x", expect: 200, body_contains: "ready" },
+      live: "200\nstill warming up",
+    },
     {
       check: { type: "file_quiet" as const, path: "x.log", seconds: 300 },
       live: String(Math.floor(Date.now() / 1000)),
     },
+    { check: { type: "port_open" as const, host: "127.0.0.1", port: 3000 }, live: "closed" },
   ]
   for (const { check, live } of liveStates) {
     expect(SleepEval.isTypedCheck(check)).toBe(true)
@@ -291,7 +401,7 @@ test("the tool-facing JSON schema renders the union as a discriminated anyOf", (
   const schema = ToolJsonSchema.fromTool({ parameters: SleepTool.SleepUntilParameters } as never)
   const check = schema.properties?.check as { anyOf: Array<{ type: string; properties: Record<string, unknown> }> }
   const kinds = check.anyOf.map((variant) => variant.properties.type)
-  expect(kinds).toHaveLength(6)
+  expect(kinds).toHaveLength(8)
   for (const kind of kinds) expect(kind).toBeDefined()
   expect(schema.required).toContain("check")
   expect(schema.required).toContain("description")

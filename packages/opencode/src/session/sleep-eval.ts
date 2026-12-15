@@ -1,6 +1,7 @@
 export * as SleepEval from "./sleep-eval"
 
 import { open, readdir, readFile, stat } from "node:fs/promises"
+import { connect } from "node:net"
 import path from "node:path"
 import { Duration, Effect } from "effect"
 import { ChildProcess } from "effect/unstable/process"
@@ -9,6 +10,7 @@ import { SleepCheck } from "@/tool/sleep-check"
 
 const MAX_CAPTURE_BYTES = 64 * 1024
 const URL_STATUS_TIMEOUT_MS = 12_000
+const PORT_PROBE_TIMEOUT_MS = 5_000
 const TAIL_LINES = 200
 const TAIL_MAX_BYTES = 1024 * 1024
 
@@ -180,8 +182,15 @@ export const observeTyped = Effect.fn("SleepEval.observeTyped")(function* (
       output: yield* Effect.promise(() => readLastLines(check.path, TAIL_LINES)),
       timedOut: false,
     }
+  if (check.type === "file_exists")
+    return {
+      exitCode: 0,
+      output: yield* Effect.promise(() => pathExists(check.path)),
+      timedOut: false,
+    }
   if (check.type === "process_exited") return yield* observeProcesses(appProcess, check.pattern, input)
-  if (check.type === "url_status") return yield* observeUrl(check.url)
+  if (check.type === "url_status") return yield* observeUrl(check)
+  if (check.type === "port_open") return yield* observePort(check.host, check.port)
   return {
     exitCode: 0,
     output: yield* Effect.promise(() => readMtimeSeconds(check.path)),
@@ -206,12 +215,26 @@ export const judgeTyped = (check: TypedCheck, state: string): CheckResult => {
     return state.includes(check.pattern)
       ? met(`done: ${check.pattern} found`)
       : unmet(`waiting for ${check.pattern} in last ${TAIL_LINES} lines of ${check.path}`)
+  if (check.type === "file_exists")
+    return state.trim() === "yes" ? met(`${check.path} exists`) : unmet(`waiting for ${check.path} to exist`)
   if (check.type === "process_exited")
     return state.split(/\r?\n/).some((line) => line.length > 0) ? unmet("still running") : met("process exited")
   if (check.type === "url_status") {
     const want = String(check.expect)
-    const code = state.trim()
-    return code === want ? met(`url status ${want}`) : unmet(`url status: ${code}, waiting for ${want}`)
+    const newline = state.indexOf("\n")
+    const code = (newline === -1 ? state : state.slice(0, newline)).trim()
+    if (code !== want) return unmet(`url status: ${code}, waiting for ${want}`)
+    if (check.body_contains === undefined) return met(`url status ${want}`)
+    const body = newline === -1 ? "" : state.slice(newline + 1)
+    return body.includes(check.body_contains)
+      ? met(`url status ${want}, body contains ${JSON.stringify(check.body_contains)}`)
+      : unmet(`url status ${want}, waiting for body to contain ${JSON.stringify(check.body_contains)}`)
+  }
+  if (check.type === "port_open") {
+    const target = SleepCheck.formatHostPort(check.host, check.port)
+    return state.trim() === "open"
+      ? met(`port ${target} open`)
+      : unmet(`waiting for ${target} to accept connections`)
   }
   const raw = state.trim()
   const mtime = raw.length > 0 ? Number(raw) : 0
@@ -221,22 +244,77 @@ export const judgeTyped = (check: TypedCheck, state: string): CheckResult => {
     : unmet(`last write ${age} s ago, waiting for ${check.seconds} s of quiet`)
 }
 
-const observeUrl = Effect.fnUntraced(function* (url: string) {
-  const status = yield* Effect.promise(async () => {
+const observeUrl = Effect.fnUntraced(function* (check: {
+  readonly url: string
+  readonly expect: number
+  readonly body_contains?: string
+}) {
+  const state = yield* Effect.promise(async () => {
     try {
-      const response = await fetch(url, {
+      const response = await fetch(check.url, {
         redirect: "manual",
         signal: AbortSignal.timeout(URL_STATUS_TIMEOUT_MS),
       })
       const code = String(response.status)
+      if (check.body_contains !== undefined && Number(code) === check.expect) {
+        const body = response.body === null ? "" : await readBodyPrefix(response.body).catch(() => "")
+        return `${code}\n${body}`
+      }
       if (response.body) await response.body.cancel().catch(() => {})
       return code
     } catch {
       return "000"
     }
   })
-  return { exitCode: 0, output: status, timedOut: false }
+  return { exitCode: 0, output: state, timedOut: false }
 })
+
+const readBodyPrefix = async (body: ReadableStream<Uint8Array>): Promise<string> => {
+  const reader = body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  try {
+    while (size < MAX_CAPTURE_BYTES) {
+      const { done, value } = await reader.read()
+      if (done) break
+      chunks.push(value)
+      size += value.byteLength
+    }
+  } finally {
+    await reader.cancel().catch(() => {})
+  }
+  return Buffer.concat(chunks).subarray(0, MAX_CAPTURE_BYTES).toString("utf8")
+}
+
+const probePort = (host: string, port: number): Promise<boolean> =>
+  new Promise((resolve) => {
+    let settled = false
+    const socket = connect({ host, port })
+    const finish = (open: boolean) => {
+      if (settled) return
+      settled = true
+      socket.destroy()
+      resolve(open)
+    }
+    socket.setTimeout(PORT_PROBE_TIMEOUT_MS)
+    socket.once("connect", () => finish(true))
+    socket.once("timeout", () => finish(false))
+    socket.once("error", () => finish(false))
+  })
+
+const observePort = Effect.fnUntraced(function* (host: string, port: number) {
+  const open = yield* Effect.promise(() => probePort(host, port))
+  return { exitCode: 0, output: open ? "open" : "closed", timedOut: false }
+})
+
+const pathExists = async (file: string): Promise<string> => {
+  try {
+    await stat(file)
+    return "yes"
+  } catch {
+    return "no"
+  }
+}
 
 const readMtimeSeconds = async (file: string): Promise<string> => {
   try {

@@ -1648,6 +1648,20 @@ toolIt.instance(
       expect(toolDieMessage(silentGrep)).toContain("refused to arm")
       expect(toolDieMessage(silentGrep)).toContain("output_marker")
       expect(yield* scheduler.get(sessionID)).toBeUndefined()
+
+      // New typed shapes are suggested for the shell patterns they replace.
+      const customShape = (observe: string, predicate: string, expected: string) =>
+        Effect.gen(function* () {
+          const result = yield* untilDef
+            .execute({ check: { type: "custom", observe, predicate, met_example: "done" }, description: "shape" }, ctx)
+            .pipe(Effect.exit)
+          expect(toolDieMessage(result)).toContain("refused to arm")
+          expect(toolDieMessage(result)).toContain(expected)
+          expect(yield* scheduler.get(sessionID)).toBeUndefined()
+        })
+      yield* customShape("curl -s http://127.0.0.1:1/ready", "grep -q ready; date +%s >/dev/null", "url_status")
+      yield* customShape("nc -z 127.0.0.1 3000 && echo open || echo closed", "date +%s; exit 1", "port_open")
+      yield* customShape("[ -e /tmp/x ] && echo yes || echo no", "date +%s; exit 1", "file_exists")
     }),
   30_000,
 )
@@ -1741,6 +1755,32 @@ toolIt.instance(
       )
       expect(fileFired.lastOutput).toContain("done: target-token found")
 
+      // file_exists: native stat check, no test/[ shell builtins.
+      const existsSession = SessionID.make("ses_native_exists")
+      yield* insertSession(db, existsSession)
+      const existsCtx = typedCtx(existsSession)
+      const existsTarget = path.join(test.directory, "native-exists.flag")
+      const existsArmed = yield* untilDef.execute(
+        { check: { type: "file_exists", path: existsTarget }, description: "artifact appears" },
+        existsCtx,
+      )
+      expect(existsArmed.output).toContain("Sleep armed")
+      const existsTrigger = yield* scheduler.get(existsSession)
+      yield* scheduler.flush()
+      expect((yield* SessionSleep.byID(db, existsTrigger!.id))?.lastOutput).toContain("waiting for")
+      yield* Effect.promise(() => Bun.write(existsTarget, "x"))
+      yield* dueAgain(existsTrigger!.id)
+      yield* scheduler.flush()
+      const existsFired = yield* pollWithTimeout(
+        Effect.gen(function* () {
+          const row = yield* SessionSleep.byID(db, existsTrigger!.id)
+          return row?.status === "fired" ? row : undefined
+        }),
+        "native file_exists trigger never fired",
+        "30 seconds",
+      )
+      expect(existsFired.lastOutput).toContain(`${existsTarget} exists`)
+
       // file_quiet: native mtime comparison, no date/stat shell tools.
       const quietSession = SessionID.make("ses_native_quiet")
       yield* insertSession(db, quietSession)
@@ -1768,7 +1808,8 @@ toolIt.instance(
 
       // url_status: native HTTP status check (no curl binary needed).
       let status = 500
-      const server = Bun.serve({ port: 0, fetch: () => new Response("x", { status }) })
+      let body = "starting"
+      const server = Bun.serve({ port: 0, fetch: () => new Response(body, { status }) })
       try {
         const urlSession = SessionID.make("ses_native_url")
         yield* insertSession(db, urlSession)
@@ -1793,8 +1834,81 @@ toolIt.instance(
           "30 seconds",
         )
         expect(urlFired.lastOutput).toContain("url status 201")
+
+        // url_status with body_contains: the status matches immediately but the
+        // body substring must appear before the trigger fires.
+        const bodySession = SessionID.make("ses_native_url_body")
+        yield* insertSession(db, bodySession)
+        const bodyCtx = typedCtx(bodySession)
+        const bodyArmed = yield* untilDef.execute(
+          {
+            check: {
+              type: "url_status",
+              url: `http://127.0.0.1:${server.port}/health`,
+              expect: 201,
+              body_contains: "all-ready",
+            },
+            description: "page says all-ready",
+          },
+          bodyCtx,
+        )
+        expect(bodyArmed.output).toContain("Sleep armed")
+        const bodyTrigger = yield* scheduler.get(bodySession)
+        yield* scheduler.flush()
+        expect((yield* SessionSleep.byID(db, bodyTrigger!.id))?.lastOutput).toContain("waiting for body to contain")
+        body = "service all-ready now"
+        yield* dueAgain(bodyTrigger!.id)
+        yield* scheduler.flush()
+        const bodyFired = yield* pollWithTimeout(
+          Effect.gen(function* () {
+            const row = yield* SessionSleep.byID(db, bodyTrigger!.id)
+            return row?.status === "fired" ? row : undefined
+          }),
+          "native url_status body_contains trigger never fired",
+          "30 seconds",
+        )
+        expect(bodyFired.lastOutput).toContain('body contains "all-ready"')
       } finally {
         void server.stop(true)
+      }
+
+      // port_open: native TCP connect probe.
+      const listen = (port: number) => Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } })
+      const probe = listen(0)
+      const freePort = probe.port
+      probe.stop(true)
+      let opened: ReturnType<typeof listen> | undefined
+      try {
+        const portSession = SessionID.make("ses_native_port")
+        yield* insertSession(db, portSession)
+        const portCtx = typedCtx(portSession)
+        const portArmed = yield* untilDef.execute(
+          {
+            check: { type: "port_open", host: "127.0.0.1", port: freePort },
+            description: "dev server listens",
+          },
+          portCtx,
+        )
+        expect(portArmed.output).toContain("Sleep armed")
+        const portTrigger = yield* scheduler.get(portSession)
+        yield* scheduler.flush()
+        expect((yield* SessionSleep.byID(db, portTrigger!.id))?.lastOutput).toContain(
+          `waiting for 127.0.0.1:${freePort} to accept connections`,
+        )
+        opened = listen(freePort)
+        yield* dueAgain(portTrigger!.id)
+        yield* scheduler.flush()
+        const portFired = yield* pollWithTimeout(
+          Effect.gen(function* () {
+            const row = yield* SessionSleep.byID(db, portTrigger!.id)
+            return row?.status === "fired" ? row : undefined
+          }),
+          "native port_open trigger never fired",
+          "30 seconds",
+        )
+        expect(portFired.lastOutput).toContain(`port 127.0.0.1:${freePort} open`)
+      } finally {
+        opened?.stop(true)
       }
 
       // process_exited: native process enumeration against the real process list.

@@ -148,9 +148,15 @@ export const conditionClock = (predicate: string): string | undefined => {
  */
 const suggestCheck = (observe: string, predicate: string): string | undefined => {
   if (/curl\b/.test(observe) && observe.includes("%{http_code}"))
-    return "url_status { url, expect } polls a URL until it returns the expected HTTP status"
+    return "url_status { url, expect, body_contains } polls a URL until it returns the expected HTTP status (and optional body substring)"
+  if (/\bcurl\b/.test(observe) && /\bgrep\b/.test(predicate))
+    return "url_status { url, expect, body_contains } polls a URL until it returns the expected HTTP status and body contains a fixed string"
   if (/\b(?:pgrep|pkill)\b/.test(observe) || /\b(?:pgrep|pkill)\b/.test(predicate))
     return "process_exited { pattern } waits for a pgrep -f pattern to disappear (the compiler bracket-escapes it, so it cannot match its own wrapper shell)"
+  if (/\b(?:nc|ncat|netcat)\b/.test(observe) || /\bTest-NetConnection\b/.test(observe))
+    return "port_open { host, port } waits until a TCP port accepts connections"
+  if (/\[[^\]]*-[ef]\s/.test(observe) || /\btest\s+-[ef]\b/.test(observe) || /\bTest-Path\b/i.test(observe))
+    return "file_exists { path } waits until a file or directory exists"
   if (/\b(?:tail|cat|type)\b/.test(observe) && /\bgrep\b/.test(predicate))
     return "file_contains { path, pattern } watches a file tail for a fixed string"
   if (/\bgrep\b/.test(predicate))
@@ -403,7 +409,7 @@ export const SleepUntilTool = Tool.define<
       description: [
         "Arm a background trigger that wakes this session automatically when a state condition becomes true.",
         "check states what to wait for; the engine proves it at arm time (the fabricated met_example → exit 0, the live state → exit 1), so a trigger that can never fire cannot be armed — the worst case left is firing early, which is visible.",
-        "Prefer a typed check: output_marker (a command's output contains a fixed string), file_contains (a file tail contains a fixed string), process_exited (a process command line matching a regex disappears), url_status (a URL returns the expected HTTP status), file_quiet (a file has been unwritten for N seconds). Typed checks are evaluated natively and behave the same on Linux, macOS, and Windows (only output_marker's command runs in the platform shell: /bin/sh or cmd.exe).",
+        "Prefer a typed check: output_marker (a command's output contains a fixed string), file_contains (a file tail contains a fixed string), file_exists (a path exists), process_exited (a process command line matching a regex disappears), url_status (a URL returns the expected HTTP status, optionally with a body substring), file_quiet (a file has been unwritten for N seconds), port_open (a TCP host:port accepts connections). Typed checks are evaluated natively and behave the same on Linux, macOS, and Windows (only output_marker's command runs in the platform shell: /bin/sh or cmd.exe).",
         "custom (raw observe/predicate/met_example shell, run through the platform's default shell — cmd.exe on Windows) is for waits no typed check expresses: observe prints the state document to stdout, predicate judges it on stdin (exit 0 = met, exit 1 = unmet with a progress line), met_example is a literal state document that means done. If you cannot write a met_example, you cannot detect the state — refine observe/predicate instead of arming.",
         "custom predicates containing time literals (clock times, dates, $(date …)) are refused unless allow_clock_predicate is true: time windows silently expire; wait for state instead.",
         "When armed, END YOUR TURN (or do unrelated work) — never busy-wait with sleep in bash while a trigger is armed; the wake message arrives automatically, even mid-turn, carrying the final state document. To see the latest state, call sleep_status instead of polling.",
