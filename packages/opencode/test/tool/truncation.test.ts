@@ -1,26 +1,38 @@
-import { describe, test, expect } from "bun:test"
+import { afterAll, describe, test, expect } from "bun:test"
 import { ConfigV1 } from "@opencode-ai/core/v1/config/config"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 import { filesystem } from "@opencode-ai/core/effect/app-node-platform"
 import { FSUtil } from "@opencode-ai/core/fs-util"
+import { Global } from "@opencode-ai/core/global"
+import { SessionTmp } from "@opencode-ai/core/session-temp"
 import { Effect, FileSystem } from "effect"
 import { Truncate } from "@/tool/truncate"
 import { Config } from "@/config/config"
 import { Identifier } from "../../src/id/id"
 import { Process } from "@/util/process"
 import path from "path"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { testEffect } from "../lib/effect"
 import { writeFileStringScoped } from "../lib/filesystem"
 import { TestConfig } from "../fixture/config"
 
 const FIXTURES_DIR = path.join(import.meta.dir, "fixtures")
 const ROOT = path.resolve(import.meta.dir, "..", "..")
+const TEST_TMP = mkdtempSync(path.join(tmpdir(), "opencode-truncate-test-"))
+const SESSION = "ses_truncation_test"
+const global = Global.layerWith({ tmp: TEST_TMP })
 
-const it = testEffect(LayerNode.compile(LayerNode.group([Truncate.node, FSUtil.node, filesystem])))
+afterAll(() => rmSync(TEST_TMP, { recursive: true, force: true }))
+
+const it = testEffect(
+  LayerNode.compile(LayerNode.group([Truncate.node, FSUtil.node, filesystem]), [[Global.node, global]]),
+)
 
 const configuredLayer = (cfg: ConfigV1.Info) =>
   LayerNode.compile(LayerNode.group([Truncate.node, FSUtil.node, filesystem, Config.node]), [
     [Config.node, TestConfig.layer({ get: () => Effect.succeed(cfg) })],
+    [Global.node, global],
   ])
 const configuredIt = (cfg: ConfigV1.Info) => testEffect(configuredLayer(cfg))
 
@@ -31,7 +43,7 @@ describe("Truncate", () => {
         const svc = yield* Truncate.Service
         const fsys = yield* FSUtil.Service
         const content = yield* fsys.readFileString(path.join(FIXTURES_DIR, "models-api.json"))
-        const result = yield* svc.output(content)
+        const result = yield* svc.output(SESSION, content)
 
         expect(result.truncated).toBe(true)
         expect(result.content).toContain("truncated...")
@@ -43,7 +55,7 @@ describe("Truncate", () => {
       Effect.gen(function* () {
         const svc = yield* Truncate.Service
         const content = "line1\nline2\nline3"
-        const result = yield* svc.output(content)
+        const result = yield* svc.output(SESSION, content)
 
         expect(result.truncated).toBe(false)
         expect(result.content).toBe(content)
@@ -54,7 +66,7 @@ describe("Truncate", () => {
       Effect.gen(function* () {
         const svc = yield* Truncate.Service
         const lines = Array.from({ length: 100 }, (_, i) => `line${i}`).join("\n")
-        const result = yield* svc.output(lines, { maxLines: 10 })
+        const result = yield* svc.output(SESSION, lines, { maxLines: 10 })
 
         expect(result.truncated).toBe(true)
         expect(result.content).toContain("...90 lines truncated...")
@@ -65,7 +77,7 @@ describe("Truncate", () => {
       Effect.gen(function* () {
         const svc = yield* Truncate.Service
         const content = "a".repeat(1000)
-        const result = yield* svc.output(content, { maxBytes: 100 })
+        const result = yield* svc.output(SESSION, content, { maxBytes: 100 })
 
         expect(result.truncated).toBe(true)
         expect(result.content).toContain("truncated...")
@@ -76,7 +88,7 @@ describe("Truncate", () => {
       Effect.gen(function* () {
         const svc = yield* Truncate.Service
         const lines = Array.from({ length: 10 }, (_, i) => `line${i}`).join("\n")
-        const result = yield* svc.output(lines, { maxLines: 3 })
+        const result = yield* svc.output(SESSION, lines, { maxLines: 3 })
 
         expect(result.truncated).toBe(true)
         expect(result.content).toContain("line0")
@@ -90,7 +102,7 @@ describe("Truncate", () => {
       Effect.gen(function* () {
         const svc = yield* Truncate.Service
         const lines = Array.from({ length: 10 }, (_, i) => `line${i}`).join("\n")
-        const result = yield* svc.output(lines, { maxLines: 3, direction: "tail" })
+        const result = yield* svc.output(SESSION, lines, { maxLines: 3, direction: "tail" })
 
         expect(result.truncated).toBe(true)
         expect(result.content).toContain("line7")
@@ -130,7 +142,7 @@ describe("Truncate", () => {
       lineIt.live("output() truncates to configured max_lines", () =>
         Effect.gen(function* () {
           const content = Array.from({ length: 100 }, (_, i) => `line${i}`).join("\n")
-          const result = yield* (yield* Truncate.Service).output(content)
+          const result = yield* (yield* Truncate.Service).output(SESSION, content)
           expect(result.truncated).toBe(true)
           expect(result.content).toContain("...90 lines truncated...")
         }),
@@ -141,7 +153,7 @@ describe("Truncate", () => {
       byteIt.live("output() truncates to configured max_bytes", () =>
         Effect.gen(function* () {
           const content = "a".repeat(1000)
-          const result = yield* (yield* Truncate.Service).output(content)
+          const result = yield* (yield* Truncate.Service).output(SESSION, content)
           expect(result.truncated).toBe(true)
           expect(result.content).toContain("bytes truncated...")
         }),
@@ -151,7 +163,7 @@ describe("Truncate", () => {
       overrideIt.live("per-call options still override config", () =>
         Effect.gen(function* () {
           const content = Array.from({ length: 50 }, (_, i) => `line${i}`).join("\n")
-          const result = yield* (yield* Truncate.Service).output(content, {
+          const result = yield* (yield* Truncate.Service).output(SESSION, content, {
             maxLines: 1000,
             maxBytes: 1024 * 1024,
           })
@@ -165,7 +177,7 @@ describe("Truncate", () => {
         const svc = yield* Truncate.Service
         const fsys = yield* FSUtil.Service
         const content = yield* fsys.readFileString(path.join(FIXTURES_DIR, "models-api.json"))
-        const result = yield* svc.output(content)
+        const result = yield* svc.output(SESSION, content)
 
         expect(result.truncated).toBe(true)
         expect(result.content).toContain("bytes truncated...")
@@ -177,7 +189,7 @@ describe("Truncate", () => {
       Effect.gen(function* () {
         const svc = yield* Truncate.Service
         const lines = Array.from({ length: 100 }, (_, i) => `line${i}`).join("\n")
-        const result = yield* svc.output(lines, { maxLines: 10 })
+        const result = yield* svc.output(SESSION, lines, { maxLines: 10 })
 
         expect(result.truncated).toBe(true)
         expect(result.content).toContain("The tool call succeeded but the output was truncated")
@@ -197,7 +209,7 @@ describe("Truncate", () => {
         const svc = yield* Truncate.Service
         const lines = Array.from({ length: 100 }, (_, i) => `line${i}`).join("\n")
         const agent = { permission: [{ permission: "task", pattern: "*", action: "allow" as const }] }
-        const result = yield* svc.output(lines, { maxLines: 10 }, agent as any)
+        const result = yield* svc.output(SESSION, lines, { maxLines: 10 }, agent as any)
 
         expect(result.truncated).toBe(true)
         expect(result.content).toContain("Grep")
@@ -210,7 +222,7 @@ describe("Truncate", () => {
         const svc = yield* Truncate.Service
         const lines = Array.from({ length: 100 }, (_, i) => `line${i}`).join("\n")
         const agent = { permission: [{ permission: "task", pattern: "*", action: "deny" as const }] }
-        const result = yield* svc.output(lines, { maxLines: 10 }, agent as any)
+        const result = yield* svc.output(SESSION, lines, { maxLines: 10 }, agent as any)
 
         expect(result.truncated).toBe(true)
         expect(result.content).toContain("Grep")
@@ -222,7 +234,7 @@ describe("Truncate", () => {
       Effect.gen(function* () {
         const svc = yield* Truncate.Service
         const content = "short content"
-        const result = yield* svc.output(content)
+        const result = yield* svc.output(SESSION, content)
 
         expect(result.truncated).toBe(false)
         if (result.truncated) throw new Error("expected not truncated")
@@ -246,11 +258,12 @@ describe("Truncate", () => {
       Effect.gen(function* () {
         const svc = yield* Truncate.Service
         const fs = yield* FileSystem.FileSystem
+        const dir = path.join(SessionTmp.dir(TEST_TMP, SESSION), "tool-output")
 
-        yield* fs.makeDirectory(Truncate.DIR, { recursive: true })
+        yield* fs.makeDirectory(dir, { recursive: true })
 
-        const old = path.join(Truncate.DIR, Identifier.create("tool", "ascending", 2 ** 36 - 1))
-        const recent = path.join(Truncate.DIR, Identifier.create("tool", "ascending", 2 ** 36 + 1))
+        const old = path.join(dir, Identifier.create("tool", "ascending", 2 ** 36 - 1))
+        const recent = path.join(dir, Identifier.create("tool", "ascending", 2 ** 36 + 1))
 
         yield* writeFileStringScoped(old, "old content")
         yield* writeFileStringScoped(recent, "recent content")

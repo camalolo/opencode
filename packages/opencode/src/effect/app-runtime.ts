@@ -53,6 +53,7 @@ import { EventV2Bridge } from "@/event-v2-bridge"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 import { AppNodeBuilderV1 } from "./app-node-builder-v1"
 import { SessionProjector } from "@opencode-ai/core/session/projector"
+import { SessionTempCleanup } from "@opencode-ai/core/session-temp-cleanup"
 import { SearchIndex } from "@opencode-ai/core/session/search-index"
 
 export const AppLayer = AppNodeBuilderV1.build(
@@ -95,6 +96,7 @@ export const AppLayer = AppNodeBuilderV1.build(
     McpAuth.node,
     Command.node,
     Truncate.node,
+    SessionTempCleanup.node,
     ToolRegistry.node,
     Format.node,
     InstanceStore.node,

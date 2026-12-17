@@ -1,9 +1,11 @@
 import type { Plugin } from "@opencode-ai/plugin"
-import { rename, writeFile } from "node:fs/promises"
+import { mkdir, rename, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
 import { randomInt } from "node:crypto"
 import { setTimeout as sleep } from "node:timers/promises"
 
-const DEV_DATA_FILE = "/tmp/opencode-workspace-dev-data.json"
+const DEV_DATA_FILE = join(tmpdir(), "opencode", "dev-workspace-data.json")
 const DEV_DATA_TEMP_FILE = `${DEV_DATA_FILE}.tmp`
 
 async function waitForHealth(port: number) {
@@ -27,6 +29,7 @@ async function waitForHealth(port: number) {
 let PORT: number | undefined
 
 async function writeDebugData(port: number, id: string, env: Record<string, string | undefined>) {
+  await mkdir(dirname(DEV_DATA_FILE), { recursive: true })
   await writeFile(
     DEV_DATA_TEMP_FILE,
     JSON.stringify(

@@ -23,7 +23,7 @@ import {
 } from "effect/unstable/process/ChildProcessSpawner"
 import * as NodeChildProcess from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { readFileSync, rmSync } from "node:fs"
+import { mkdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { PassThrough } from "node:stream"
@@ -370,7 +370,9 @@ export const make = Effect.gen(function* () {
     if (globalThis.process.platform !== "win32") return command
     const shell = command.options.shell
     if (typeof shell !== "string" || !MSYS_SHELL.test(shell)) return command
-    const file = join(tmpdir(), `opencode-msys-${randomUUID()}.pid`)
+    const dir = join(tmpdir(), "opencode", "processes")
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, `opencode-msys-${randomUUID()}.pid`)
     const quoted = file.replace(/\\/g, "/").replace(/'/g, "'\\''")
     const prepared = ChildProcess.make(
       `printf %s "$$" > '${quoted}'; ${command.command}`,

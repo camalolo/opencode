@@ -34,6 +34,7 @@ import { LLM } from "@/session/llm"
 import { SessionProcessor } from "@/session/processor"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionPrune } from "@/session/prune"
+import { SessionTempCleanup } from "@opencode-ai/core/session-temp-cleanup"
 import { SessionRevert } from "@/session/revert"
 import { SessionRunState } from "@/session/run-state"
 import { Session } from "@/session/session"
@@ -248,6 +249,7 @@ const app = LayerNode.group([
   SessionCrashRecovery.node,
   EventRetention.node,
   SessionPrune.node,
+  SessionTempCleanup.node,
   SessionStatus.node,
   BackgroundJob.node,
   RuntimeFlags.node,

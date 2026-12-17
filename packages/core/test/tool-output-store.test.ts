@@ -8,6 +8,7 @@ import { Global } from "@opencode-ai/core/global"
 import { Config } from "@opencode-ai/core/config"
 import { ConfigToolOutput } from "@opencode-ai/core/config/tool-output"
 import { SessionV2 } from "@opencode-ai/core/session"
+import { SessionTmp } from "@opencode-ai/core/session-temp"
 import { ToolOutputStore } from "@opencode-ai/core/tool-output-store"
 import { testEffect } from "./lib/effect"
 import { tmpdir } from "./fixture/tmpdir"
@@ -21,7 +22,7 @@ const withStore = <A, E, R>(
   Effect.acquireUseRelease(
     Effect.promise(() => tmpdir()),
     (tmp) => {
-      const global = Global.layerWith({ data: tmp.path })
+      const global = Global.layerWith({ data: tmp.path, tmp: tmp.path })
       const configured = config
         ? Layer.succeed(
             Config.Service,
@@ -147,7 +148,9 @@ describe("ToolOutputStore", () => {
   it.live("fails oversized settlement when complete retention cannot be written", () =>
     withStore(({ root, store, fs }) =>
       Effect.gen(function* () {
-        yield* fs.writeFileString(path.join(root, "tool-output"), "not a directory")
+        const directory = path.join(SessionTmp.dir(root, sessionID), "tool-output")
+        yield* fs.ensureDir(SessionTmp.dir(root, sessionID))
+        yield* fs.writeFileString(directory, "not a directory")
         const exit = yield* store
           .bound({
             sessionID,
@@ -189,7 +192,7 @@ describe("ToolOutputStore", () => {
         }),
       ).pipe(Layer.provide(LayerNode.compile(FSUtil.node)))
       const store = AppNodeBuilder.build(ToolOutputStore.nodeWithoutConfig, [
-        [Global.node, Global.layerWith({ data: root.path })],
+        [Global.node, Global.layerWith({ data: root.path, tmp: root.path })],
         [FSUtil.node, blockedFilesystem],
       ])
       const exit = yield* Effect.gen(function* () {
@@ -228,10 +231,11 @@ describe("ToolOutputStore", () => {
   it.live("cleans expired managed files and preserves unrelated files", () =>
     withStore(({ root, store, fs }) =>
       Effect.gen(function* () {
-        const old = path.join(root, "tool-output", "tool_old")
-        const recent = path.join(root, "tool-output", "tool_recent")
-        const unrelated = path.join(root, "tool-output", "keep.txt")
-        yield* fs.ensureDir(path.join(root, "tool-output"))
+        const directory = path.join(SessionTmp.dir(root, sessionID), "tool-output")
+        const old = path.join(directory, "tool_old")
+        const recent = path.join(directory, "tool_recent")
+        const unrelated = path.join(directory, "keep.txt")
+        yield* fs.ensureDir(directory)
         yield* fs.writeFileString(old, "old")
         yield* fs.writeFileString(recent, "recent")
         yield* fs.writeFileString(unrelated, "keep")

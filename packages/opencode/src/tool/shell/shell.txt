@@ -6,7 +6,7 @@ ${shellNotes}
 
 ${workdirSection}
 
-Use `${tmp}` for temporary work outside the workspace. This directory has already been created, already exists, and is pre-approved for external directory access.
+Use `$TMPDIR` for temporary work outside the workspace. It is set per session to a dedicated directory under `${tmp}` (already created, pre-approved for external directory access).
 
 IMPORTANT: This tool is for terminal operations like git, npm, docker, etc. DO NOT use it for file operations (reading, writing, editing, searching, finding files) - use the specialized tools for this instead.
 

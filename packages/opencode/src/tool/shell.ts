@@ -10,6 +10,8 @@ import { lazy } from "@/util/lazy"
 import { Language, type Node } from "web-tree-sitter"
 
 import { FSUtil } from "@opencode-ai/core/fs-util"
+import { Global } from "@opencode-ai/core/global"
+import { SessionTmp } from "@opencode-ai/core/session-temp"
 import { fileURLToPath } from "url"
 import { Config } from "@/config/config"
 import { RuntimeFlags } from "@/effect/runtime-flags"
@@ -601,8 +603,13 @@ export const ShellTool = Tool.define(
         { cwd, sessionID: ctx.sessionID, callID: ctx.callID },
         { env: {} },
       )
+      const tmp = SessionTmp.dir(Global.Path.tmp, ctx.sessionID)
+      yield* fs.ensureDir(tmp).pipe(Effect.orDie)
       return {
         ...process.env,
+        TMPDIR: tmp,
+        TMP: tmp,
+        TEMP: tmp,
         ...extra.env,
       }
     })
@@ -698,7 +705,7 @@ export const ShellTool = Tool.define(
               } else {
                 full += chunk
                 if (Buffer.byteLength(full, "utf-8") > limits.maxBytes) {
-                  return trunc.write(full).pipe(
+                  return trunc.write(ctx.sessionID, full).pipe(
                     Effect.andThen((next) =>
                       Effect.sync(() => {
                         file = next
@@ -865,7 +872,7 @@ export const ShellTool = Tool.define(
       const end = tail(raw, limits.maxLines, limits.maxBytes)
       if (end.cut) cut = true
       if (!file && end.cut) {
-        file = yield* trunc.write(raw)
+        file = yield* trunc.write(ctx.sessionID, raw)
       }
 
       let output = end.text

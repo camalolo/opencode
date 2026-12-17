@@ -38,6 +38,8 @@ import { SessionID, MessageID, PartID } from "./schema"
 
 import type { Provider } from "@/provider/provider"
 import { Global } from "@opencode-ai/core/global"
+import { SessionTmp } from "@opencode-ai/core/session-temp"
+import { FSUtil } from "@opencode-ai/core/fs-util"
 import { Effect, Layer, Option, Context, Schema, Types } from "effect"
 import { NonNegativeInt, optional, UnitFraction } from "@opencode-ai/core/schema"
 import { RuntimeFlags } from "@/effect/runtime-flags"
@@ -494,7 +496,7 @@ export type Patch = Omit<Partial<Info>, "time" | "share" | "summary" | "revert" 
 const layer: Layer.Layer<
   Service,
   never,
-  BackgroundJob.Service | RuntimeFlags.Service | Database.Service | EventV2Bridge.Service
+  BackgroundJob.Service | RuntimeFlags.Service | Database.Service | EventV2Bridge.Service | Global.Service | FSUtil.Service
 > = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -503,6 +505,8 @@ const layer: Layer.Layer<
     const background = yield* BackgroundJob.Service
     const events = yield* EventV2Bridge.Service
     const flags = yield* RuntimeFlags.Service
+    const global = yield* Global.Service
+    const fs = yield* FSUtil.Service
 
     const createNext = Effect.fn("Session.createNext")(function* (input: {
       id?: SessionID
@@ -611,6 +615,22 @@ const layer: Layer.Layer<
       return rows.map(fromRow)
     })
 
+    const removeTemp = Effect.fnUntraced(function* (sessionID: SessionID) {
+      const dir = SessionTmp.dir(global.tmp, sessionID)
+      if (yield* fs.exists(dir).pipe(Effect.orElseSucceed(() => false))) {
+        yield* fs.remove(dir, { recursive: true }).pipe(
+          Effect.catchCause((cause) => Effect.logWarning("failed to remove session temp", { sessionID, cause })),
+        )
+      }
+      // legacy flat uploads directory from before session temp scoping
+      const legacy = path.join(global.tmp, "uploads", sessionID)
+      if (yield* fs.exists(legacy).pipe(Effect.orElseSucceed(() => false))) {
+        yield* fs.remove(legacy, { recursive: true }).pipe(
+          Effect.catchCause((cause) => Effect.logWarning("failed to remove legacy session uploads", { sessionID, cause })),
+        )
+      }
+    })
+
     const remove: Interface["remove"] = Effect.fnUntraced(function* (sessionID: SessionID) {
       const session = yield* get(sessionID)
       try {
@@ -629,6 +649,7 @@ const layer: Layer.Layer<
 
         yield* events.publish(SessionV1.Event.Deleted, { sessionID, info: session })
         yield* events.remove(sessionID)
+        yield* removeTemp(sessionID)
       } catch (error) {
         yield* Effect.logError("failed to remove session", { sessionID, error })
       }
@@ -1056,7 +1077,7 @@ function listByProject(
 export const node = LayerNode.make({
   service: Service,
   layer: layer,
-  deps: [BackgroundJob.node, RuntimeFlags.node, Database.node, EventV2Bridge.node],
+  deps: [BackgroundJob.node, RuntimeFlags.node, Database.node, EventV2Bridge.node, Global.node, FSUtil.node],
 })
 
 export * as Session from "./session"

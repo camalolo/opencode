@@ -1,5 +1,6 @@
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 import { PermissionV1 } from "@opencode-ai/core/v1/permission"
+import { SessionTmp } from "@opencode-ai/core/session-temp"
 import path from "path"
 import { SessionV1 } from "@opencode-ai/core/v1/session"
 import os from "os"
@@ -125,9 +126,8 @@ function uploadFilename(filename: string | undefined) {
 function uploadFilepath(input: { sessionID: string; messageID: string; filename?: string; bytes: Buffer }) {
   const digest = createHash("sha1").update(input.bytes).digest("hex").slice(0, 12)
   return path.join(
-    Global.Path.tmp,
+    SessionTmp.dir(Global.Path.tmp, input.sessionID),
     "uploads",
-    input.sessionID,
     input.messageID,
     `${digest}-${uploadFilename(input.filename)}`,
   )

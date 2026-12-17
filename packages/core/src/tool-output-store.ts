@@ -5,6 +5,7 @@ import { Context, Duration, Effect, Layer, Option, Schedule, Schema } from "effe
 import { Config } from "./config"
 import { FSUtil } from "./fs-util"
 import { Global } from "./global"
+import { SessionTmp } from "./session-temp"
 import { makeGlobalNode, makeLocationNode } from "./effect/app-node"
 import { SessionSchema } from "./session/schema"
 import { Identifier } from "./util/identifier"
@@ -115,7 +116,6 @@ const layer = Layer.effect(
     const fs = yield* FSUtil.Service
     const global = yield* Global.Service
     const config = yield* Effect.serviceOption(Config.Service)
-    const directory = path.join(global.data, MANAGED_DIRECTORY)
     const limits = Effect.fn("ToolOutputStore.limits")(function* () {
       if (Option.isNone(config)) return { maxLines: MAX_LINES, maxBytes: MAX_BYTES }
       const entries = yield* config.value.entries().pipe(Effect.catch(() => Effect.succeed([] as Config.Entry[])))
@@ -126,7 +126,8 @@ const layer = Layer.effect(
       return { maxLines: configured.max_lines ?? MAX_LINES, maxBytes: configured.max_bytes ?? MAX_BYTES }
     })
 
-    const write = Effect.fn("ToolOutputStore.write")(function* (content: string) {
+    const write = Effect.fn("ToolOutputStore.write")(function* (sessionID: string, content: string) {
+      const directory = path.join(SessionTmp.dir(global.tmp, sessionID), MANAGED_DIRECTORY)
       const file = path.join(directory, `tool_${Identifier.ascending()}`)
       yield* fs.ensureDir(directory).pipe(Effect.mapError((cause) => new StorageError({ operation: "write", cause })))
       yield* fs
@@ -155,7 +156,7 @@ const layer = Layer.effect(
           outputPaths: [],
         }
 
-      const outputPath = yield* write(contextual)
+      const outputPath = yield* write(input.sessionID, contextual)
       const marker = `... output truncated; full content saved to ${outputPath} ...`
 
       return {
@@ -174,17 +175,24 @@ const layer = Layer.effect(
     })
 
     const cleanup = Effect.fn("ToolOutputStore.cleanup")(function* () {
-      const entries = yield* fs.readDirectory(directory).pipe(Effect.catch(() => Effect.succeed([])))
+      const sessions = yield* fs
+        .readDirectory(SessionTmp.sessionsDir(global.tmp))
+        .pipe(Effect.catch(() => Effect.succeed([])))
       const cutoff = Date.now() - Duration.toMillis(RETENTION)
-      for (const entry of entries) {
-        if (!entry.startsWith("tool_")) continue
-        const file = path.join(directory, entry)
-        const info = yield* fs.stat(file).pipe(Effect.catch(() => Effect.void))
-        const modified = info?.mtime.pipe(
-          Option.map((date) => date.getTime()),
-          Option.getOrElse(() => 0),
-        )
-        if (modified !== undefined && modified < cutoff) yield* fs.remove(file).pipe(Effect.catch(() => Effect.void))
+      for (const sessionID of sessions) {
+        const directory = path.join(SessionTmp.sessionsDir(global.tmp), sessionID, MANAGED_DIRECTORY)
+        const entries = yield* fs.readDirectory(directory).pipe(Effect.catch(() => Effect.succeed([])))
+        for (const entry of entries) {
+          if (!entry.startsWith("tool_")) continue
+          const file = path.join(directory, entry)
+          const info = yield* fs.stat(file).pipe(Effect.catch(() => Effect.void))
+          const modified = info?.mtime.pipe(
+            Option.map((date) => date.getTime()),
+            Option.getOrElse(() => 0),
+          )
+          if (modified !== undefined && modified < cutoff)
+            yield* fs.remove(file).pipe(Effect.catch(() => Effect.void))
+        }
       }
     })
 

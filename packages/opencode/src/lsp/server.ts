@@ -1247,7 +1247,9 @@ export const JDTLS: Info = {
         }
       })(),
     )
-    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "opencode-jdtls-data"))
+    const dataRoot = path.join(Global.Path.tmp, "processes")
+    await fs.mkdir(dataRoot, { recursive: true })
+    const dataDir = await fs.mkdtemp(path.join(dataRoot, "opencode-jdtls-data"))
     return {
       process: spawn(
         java,

@@ -31,6 +31,7 @@ import { LLM } from "../../src/session/llm"
 import { MessageV2 } from "../../src/session/message-v2"
 import { FSUtil } from "@opencode-ai/core/fs-util"
 import { Global } from "@opencode-ai/core/global"
+import { SessionTmp } from "@opencode-ai/core/session-temp"
 import { SessionCompaction } from "../../src/session/compaction"
 import { SessionSummary } from "../../src/session/summary"
 import { Instruction } from "../../src/session/instruction"
@@ -1072,7 +1073,7 @@ noLLMServer.instance(
       if (file?.type !== "file") throw new Error("expected file part")
       const filepath = fileURLToPath(file.url)
       expect(file.mime).toBe("text/plain")
-      expect(filepath.startsWith(path.join(Global.Path.tmp, "uploads", session.id, msg.info.id))).toBe(true)
+      expect(filepath.startsWith(path.join(SessionTmp.dir(Global.Path.tmp, session.id), "uploads", msg.info.id))).toBe(true)
       expect(path.basename(filepath).endsWith("-large.csv")).toBe(true)
       expect(yield* fsys.readFileString(filepath)).toBe(content)
 
@@ -1081,7 +1082,7 @@ noLLMServer.instance(
       expect(text.some((value) => value.includes("row-0"))).toBe(true)
       expect(text.some((value) => value.includes("row-399"))).toBe(false)
 
-      yield* fsys.remove(path.join(Global.Path.tmp, "uploads", session.id), { recursive: true })
+      yield* fsys.remove(SessionTmp.dir(Global.Path.tmp, session.id), { recursive: true })
       yield* sessions.remove(session.id)
     }),
   { config: cfg },
@@ -1122,8 +1123,9 @@ noLLMServer.instance(
       expect(text.some((value) => value.includes(filepath))).toBe(true)
       expect(text.some((value) => value.includes("not inlined"))).toBe(true)
 
-      yield* fsys.remove(path.join(Global.Path.tmp, "uploads", session.id), { recursive: true })
+      const dir = SessionTmp.dir(Global.Path.tmp, session.id)
       yield* sessions.remove(session.id)
+      expect(yield* fsys.exists(dir)).toBe(false)
     }),
   { config: cfg },
 )
