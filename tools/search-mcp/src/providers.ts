@@ -1,7 +1,8 @@
-// search-mcp providers: direct REST/MCP clients for Tavily, Exa, TinyFish,
-// plus two keyless fallbacks: DuckDuckGo HTML search and direct URL fetch.
-// Every provider exposes `searchN(args, key)` and/or `scrapeN(args, key)`
-// returning a normalized `{ provider, results }` shape or throwing on failure.
+// search-mcp providers: the fleet llm-proxy (/api/search, /api/scrape), direct
+// REST/MCP clients for Tavily, Exa, TinyFish, plus two keyless fallbacks:
+// DuckDuckGo HTML search and direct URL fetch. Every provider exposes
+// `searchN(args, key)` and/or `scrapeN(args, key)` returning a normalized
+// `{ provider, results }` shape or throwing on failure.
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -33,7 +34,7 @@ function authStoreKey(id: string): string | null {
   try {
     const dataDir = process.env.XDG_DATA_HOME?.trim() || join(homedir(), ".local", "share")
     const auth = JSON.parse(readFileSync(join(dataDir, "opencode", "auth.json"), "utf8"))
-    const entry = auth?.[`websearch-${id}`]
+    const entry = auth?.[id]
     const key = entry?.type === "api" ? entry.key : undefined
     return typeof key === "string" && key.trim() ? key.trim() : null
   } catch {
@@ -41,12 +42,52 @@ function authStoreKey(id: string): string | null {
   }
 }
 
+// The opencode provider config carries the same llm-proxy credentials the
+// server itself uses (m2dev/desktop keep the key in auth.json under `camalolo`).
+function opencodeConfig(): any {
+  const candidates = [process.env.OPENCODE_CONFIG, join(homedir(), ".config", "opencode", "opencode.json")]
+  for (const path of candidates) {
+    if (!path) continue
+    try {
+      return JSON.parse(readFileSync(path, "utf8"))
+    } catch {
+      // missing or unparseable — try the next candidate
+    }
+  }
+  return null
+}
+
+// Strip a trailing `/api/v1` (provider baseURL form) so `/api/search` and
+// `/api/scrape` resolve against the proxy origin.
+function proxyBase(raw: string): string {
+  return raw.trim().replace(/\/+$/, "").replace(/\/(api\/)?v1$/, "")
+}
+
+function loadLlmProxy(): { base?: string; key?: string } {
+  const options = opencodeConfig()?.provider?.camalolo?.options ?? {}
+  const url =
+    process.env.LLM_PROXY_URL?.trim() || (typeof options.baseURL === "string" ? options.baseURL.trim() : "")
+  const key =
+    process.env.LLM_PROXY_API_KEY?.trim() ||
+    (typeof options.apiKey === "string" ? options.apiKey.trim() : "") ||
+    authStoreKey("camalolo") ||
+    undefined
+  return { base: url ? proxyBase(url) : undefined, key: key || undefined }
+}
+
+const LLM_PROXY = loadLlmProxy()
+
+export function llmProxyConfigured(): boolean {
+  return !!LLM_PROXY.base
+}
+
 export function loadKeys() {
   return {
-    tavily: process.env.TAVILY_API_KEY?.trim() || authStoreKey("tavily") || fileKey(join(homedir(), ".tavily")),
-    exa: process.env.EXA_API_KEY?.trim() || authStoreKey("exa") || fileKey(join(homedir(), ".exa")),
+    llmproxy: LLM_PROXY.key,
+    tavily: process.env.TAVILY_API_KEY?.trim() || authStoreKey("websearch-tavily") || fileKey(join(homedir(), ".tavily")),
+    exa: process.env.EXA_API_KEY?.trim() || authStoreKey("websearch-exa") || fileKey(join(homedir(), ".exa")),
     tinyfish:
-      process.env.TINYFISH_API_KEY?.trim() || authStoreKey("tinyfish") || fileKey(join(homedir(), ".tinyfish")),
+      process.env.TINYFISH_API_KEY?.trim() || authStoreKey("websearch-tinyfish") || fileKey(join(homedir(), ".tinyfish")),
   }
 }
 
@@ -54,9 +95,9 @@ export function loadKeys() {
 // HTTP helper
 // ---------------------------------------------------------------------------
 
-async function httpJson(url: string, init: RequestInit, label: string): Promise<any> {
+async function httpJson(url: string, init: RequestInit, label: string, timeoutMs = TIMEOUT_MS): Promise<any> {
   const ac = new AbortController()
-  const timer = setTimeout(() => ac.abort(), TIMEOUT_MS)
+  const timer = setTimeout(() => ac.abort(), timeoutMs)
   try {
     const res = await fetch(url, { ...init, signal: ac.signal })
     const text = await res.text()
@@ -70,11 +111,75 @@ async function httpJson(url: string, init: RequestInit, label: string): Promise<
       return { raw: text.slice(0, MAX_CONTENT) }
     }
   } catch (e: any) {
-    if (e?.name === "AbortError") throw new Error(`${label}: timed out after ${TIMEOUT_MS / 1000}s`)
+    if (e?.name === "AbortError") throw new Error(`${label}: timed out after ${timeoutMs / 1000}s`)
     throw e
   } finally {
     clearTimeout(timer)
   }
+}
+
+// ---------------------------------------------------------------------------
+// llm-proxy — our routed search/scrape API (search.parallel-style failover,
+// ranking, filtering and circuit breakers live in the proxy)
+// ---------------------------------------------------------------------------
+
+const PROXY_TIMEOUT_MS = 45_000
+
+async function proxyPost(path: string, body: Record<string, any>, key?: string): Promise<any> {
+  if (!LLM_PROXY.base) {
+    throw new Error("llmproxy: no base URL configured (set LLM_PROXY_URL or provider.camalolo.options.baseURL)")
+  }
+  const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "application/json" }
+  if (key) headers.Authorization = `Bearer ${key}`
+  return httpJson(
+    `${LLM_PROXY.base}${path}`,
+    { method: "POST", headers, body: JSON.stringify(body) },
+    `llmproxy${path}`,
+    PROXY_TIMEOUT_MS,
+  )
+}
+
+export async function llmproxySearchN(
+  args: any,
+  key?: string,
+): Promise<{ provider: string; results: SearchResult[] }> {
+  const body: Record<string, any> = { query: String(args?.query ?? ""), limit: Number(args?.max_results ?? 5) }
+  if (args?.recency) body.date = String(args.recency)
+  if (Array.isArray(args?.include_domains) && args.include_domains.length) body.sites = args.include_domains
+  if (Array.isArray(args?.exclude_domains) && args.exclude_domains.length) body.exclude_sites = args.exclude_domains
+  const data = await proxyPost("/api/search", body, key)
+  const results: SearchResult[] = (data?.results ?? []).map((r: any) => ({
+    title: r?.title ?? "",
+    url: r?.url ?? "",
+    snippet: truncate(r?.snippet, 4000),
+  }))
+  return { provider: "llmproxy", results }
+}
+
+export async function llmproxyScrapeN(
+  args: any,
+  key?: string,
+): Promise<{ provider: string; results: ScrapeResult[] }> {
+  const urls: string[] = args?.urls
+  if (!Array.isArray(urls) || urls.length === 0) throw new Error("llmproxy scrape: urls[] required")
+  const settled = await Promise.allSettled(
+    urls.map(async (url) => {
+      const data = await proxyPost("/api/scrape", { url }, key)
+      return {
+        url: data?.url ?? url,
+        ...(data?.title ? { title: data.title } : {}),
+        content: truncate(data?.content),
+      } satisfies ScrapeResult
+    }),
+  )
+  const results: ScrapeResult[] = []
+  const errors: string[] = []
+  for (const item of settled) {
+    if (item.status === "fulfilled") results.push(item.value)
+    else errors.push(String((item.reason as any)?.message ?? item.reason))
+  }
+  if (results.length === 0) throw new Error(`llmproxy scrape: ${errors.join("; ")}`)
+  return { provider: "llmproxy", results }
 }
 
 // ---------------------------------------------------------------------------

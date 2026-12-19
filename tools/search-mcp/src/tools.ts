@@ -36,11 +36,11 @@ const PROVIDER_ENUM: Schema = {
   type: "string",
   description:
     "Force a specific provider (skips the fallback chain). Default: automatic fallback.",
-  enum: ["tavily", "tinyfish", "exa", "duckduckgo"],
+  enum: ["llmproxy", "tavily", "tinyfish", "exa", "duckduckgo"],
 }
 
 const CHAIN_NOTE =
-  "Provider fallback chain: tavily → tinyfish → exa → duckduckgo. " +
+  "Provider fallback chain: llmproxy → tavily → tinyfish → exa → duckduckgo. " +
   "The response reports which provider actually served the request in `provider`."
 
 export const TOOLS: ToolDef[] = [
@@ -65,7 +65,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "scrape",
-    description: `Fetch clean page content for 1-10 URLs with automatic provider fallback (tavily → tinyfish → exa → direct fetch). The response reports which provider served it.`,
+    description: `Fetch clean page content for 1-10 URLs with automatic provider fallback (llmproxy → tavily → tinyfish → exa → direct fetch). The response reports which provider served it.`,
     inputSchema: obj(
       {
         urls: strArr("URLs to fetch (1-10)"),
@@ -112,7 +112,7 @@ async function forcedCall(toolName: string, provider: string, args: any) {
     const { directScrapeN } = await import("./providers.ts")
     return directScrapeN(args)
   }
-  if (!key && provider !== "duckduckgo") {
+  if (!key && provider !== "duckduckgo" && provider !== "llmproxy") {
     throw new Error(`provider '${provider}' has no API key configured`)
   }
   const mods: Record<string, any> = await import("./providers.ts")

@@ -1,13 +1,15 @@
 // Unified websearch tools with provider fallback chains.
 //
-//   search: tavily → tinyfish → exa → duckduckgo (keyless)
-//   scrape: tavily → tinyfish → exa → direct fetch (keyless)
+//   search: llmproxy → tavily → tinyfish → exa → duckduckgo (keyless)
+//   scrape: llmproxy → tavily → tinyfish → exa → direct fetch (keyless)
 //
 // A provider is skipped if its key is missing; a provider that errors
 // (quota, auth, timeout, empty) is logged to stderr and the next one runs.
 // SEARCH_MCP_CHAIN env (comma-separated) overrides the provider order.
-import { loadKeys } from "./providers.ts"
+import { loadKeys, llmProxyConfigured } from "./providers.ts"
 import {
+  llmproxySearchN,
+  llmproxyScrapeN,
   tavilySearchN,
   tavilyScrapeN,
   exaSearchN,
@@ -20,7 +22,7 @@ import {
 
 const KEYS = loadKeys()
 
-const ALL_PROVIDERS = ["tavily", "tinyfish", "exa", "duckduckgo"] as const
+const ALL_PROVIDERS = ["llmproxy", "tavily", "tinyfish", "exa", "duckduckgo"] as const
 
 function chainFromEnv(): string[] {
   const raw = process.env.SEARCH_MCP_CHAIN?.trim()
@@ -41,7 +43,11 @@ type Normalized = { provider: string; results: any[] }
 type SearchProvider = { name: string; key?: string | null; run: (args: SearchArgs, key: string) => Promise<Normalized> }
 type ScrapeProvider = { name: string; key?: string | null; run: (args: ScrapeArgs, key: string) => Promise<Normalized> }
 
+const PROXY_SEARCH = { name: "llmproxy", key: KEYS.llmproxy, run: (a: SearchArgs, k: string) => llmproxySearchN(a, k) }
+const PROXY_SCRAPE = { name: "llmproxy", key: KEYS.llmproxy, run: (a: ScrapeArgs, k: string) => llmproxyScrapeN(a, k) }
+
 const SEARCH_PROVIDERS: SearchProvider[] = [
+  ...(llmProxyConfigured() ? [PROXY_SEARCH] : []),
   { name: "tavily", key: KEYS.tavily, run: (a, k) => tavilySearchN(a, k) },
   { name: "tinyfish", key: KEYS.tinyfish, run: (a, k) => tinyfishSearchN(a, k) },
   { name: "exa", key: KEYS.exa, run: (a, k) => exaSearchN(a, k) },
@@ -49,6 +55,7 @@ const SEARCH_PROVIDERS: SearchProvider[] = [
 ]
 
 const SCRAPE_PROVIDERS: ScrapeProvider[] = [
+  ...(llmProxyConfigured() ? [PROXY_SCRAPE] : []),
   { name: "tavily", key: KEYS.tavily, run: (a, k) => tavilyScrapeN(a, k) },
   { name: "tinyfish", key: KEYS.tinyfish, run: (a, k) => tinyfishScrapeN(a, k) },
   { name: "exa", key: KEYS.exa, run: (a, k) => exaScrapeN(a, k) },
@@ -88,6 +95,6 @@ export async function websearchScrape(args: ScrapeArgs): Promise<Normalized> {
 export function chainStatus() {
   return {
     chain: SEARCH_CHAIN,
-    keys: { tavily: !!KEYS.tavily, exa: !!KEYS.exa, tinyfish: !!KEYS.tinyfish },
+    keys: { llmproxy: !!KEYS.llmproxy, tavily: !!KEYS.tavily, exa: !!KEYS.exa, tinyfish: !!KEYS.tinyfish },
   }
 }
