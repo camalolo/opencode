@@ -151,6 +151,7 @@ const table = sqliteTable("session", {
 - Test actual implementation, do not duplicate logic into tests
 - Tests cannot run from repo root (guard: `do-not-run-tests-from-root`); run from package dirs like `packages/opencode`.
 - Long test sweeps on Linux fleet boxes go through `tools/scoped`: from a package dir, `../../tools/scoped --mem 3G bun test ...`.
+- Rerun only the tests covering your change by default. A full-package or full-suite sweep is a one-off branch-health check, not a routine step after landing a change.
 
 ## Type Checking
 
