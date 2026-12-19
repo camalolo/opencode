@@ -80,24 +80,26 @@ export function connectionInfo(): Connection {
   if (hostOverride || portOverride !== null || forceTcp || platform() === "win32") {
     return { type: "tcp", host: hostOverride || "127.0.0.1", port: portOverride ?? portForSession(session()) }
   }
-  // Mirror the daemon's own socket placement: it binds under
-  // <dir>/agent-browser/<session>.sock.
-  return { type: "unix", path: join(socketDir(), "agent-browser", `${session()}.sock`) }
+  // Mirror the daemon's own socket placement: it binds <dir>/<session>.sock,
+  // where <dir> is AGENT_BROWSER_SOCKET_DIR verbatim or <runtime>/agent-browser
+  // when only XDG_RUNTIME_DIR is set.
+  return { type: "unix", path: join(socketDir(), `${session()}.sock`) }
 }
 
-// The daemon keeps its socket/pid/state files under a runtime dir when one
-// exists (AGENT_BROWSER_SOCKET_DIR or XDG_RUNTIME_DIR), falling back to
-// opencode's own tmp root instead of littering the bare tmpdir.
+// The daemon keeps its socket/pid/state files in AGENT_BROWSER_SOCKET_DIR
+// verbatim when set; with only XDG_RUNTIME_DIR it nests them under
+// <runtime>/agent-browser. Fall back to opencode's own tmp root (passed to the
+// daemon explicitly on spawn) instead of littering the bare tmpdir.
 function socketDir(): string {
-  return (
-    process.env.AGENT_BROWSER_SOCKET_DIR?.trim() ||
-    process.env.XDG_RUNTIME_DIR?.trim() ||
-    join(tmpdir(), "opencode", "browser")
-  )
+  const override = process.env.AGENT_BROWSER_SOCKET_DIR?.trim()
+  if (override) return override
+  const runtime = process.env.XDG_RUNTIME_DIR?.trim()
+  if (runtime) return join(runtime, "agent-browser")
+  return join(tmpdir(), "opencode", "browser")
 }
 
 export function pidfile(): string {
-  return join(socketDir(), "agent-browser", `${session()}.pid`)
+  return join(socketDir(), `${session()}.pid`)
 }
 
 function parseEnvNumber(value: string | undefined): number | null {
@@ -207,7 +209,7 @@ async function ensureSpawned(): Promise<void> {
   await ensureBrowserBinaries()
   spawning = new Promise<void>((resolve) => {
     const { path, args } = daemonCommand()
-    mkdirSync(join(socketDir(), "agent-browser"), { recursive: true })
+    mkdirSync(socketDir(), { recursive: true })
     const child = spawn(path, args, {
       detached: true,
       stdio: "ignore",
@@ -439,22 +441,28 @@ async function sweepOrphans(): Promise<void> {
   }
 }
 
-// Live daemon pids from every pidfile we know about (our runtime dir and the
-// legacy flat tmpdir layout).
+// Live daemon pids from every pidfile we know about: our socket dir plus the
+// legacy layouts (runtime dir directly and its agent-browser subdir, our tmp
+// root, and the flat tmpdir fallback).
 function daemonPids(): Set<number> {
-  const dirs = [join(socketDir(), "agent-browser"), tmpdir()]
+  const runtime = process.env.XDG_RUNTIME_DIR?.trim()
+  const dirs = new Set([socketDir(), join(tmpdir(), "opencode", "browser"), tmpdir()])
+  if (runtime) {
+    dirs.add(runtime)
+    dirs.add(join(runtime, "agent-browser"))
+  }
   const pids = new Set<number>()
   for (const dir of dirs) {
     let entries: string[] = []
     try {
-      entries = readdirSync(dir!)
+      entries = readdirSync(dir)
     } catch {
       continue
     }
     for (const entry of entries) {
       if (!entry.endsWith(".pid")) continue
       try {
-        const pid = Number(readFileSync(join(dir!, entry), "utf8").trim())
+        const pid = Number(readFileSync(join(dir, entry), "utf8").trim())
         if (Number.isInteger(pid) && pid > 0) {
           process.kill(pid, 0)
           pids.add(pid)
