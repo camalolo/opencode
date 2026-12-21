@@ -42,7 +42,8 @@ function fileKey(path: string): string | null {
   }
 }
 
-// API entries in the shared opencode auth store (<xdg data dir>/opencode/auth.json).
+// Keys set from the opencode settings UI land in the shared auth store
+// (<xdg data dir>/opencode/auth.json) as `websearch-<provider>` API entries.
 function authStoreKey(id: string): string | null {
   try {
     const dataDir = process.env.XDG_DATA_HOME?.trim() || join(homedir(), ".local", "share")
@@ -97,9 +98,10 @@ export function llmProxyConfigured(): boolean {
 export function loadKeys() {
   return {
     llmproxy: LLM_PROXY.key,
-    tavily: process.env.TAVILY_API_KEY?.trim() || fileKey(join(homedir(), ".tavily")),
-    exa: process.env.EXA_API_KEY?.trim() || fileKey(join(homedir(), ".exa")),
-    tinyfish: process.env.TINYFISH_API_KEY?.trim() || fileKey(join(homedir(), ".tinyfish")),
+    tavily: process.env.TAVILY_API_KEY?.trim() || authStoreKey("websearch-tavily") || fileKey(join(homedir(), ".tavily")),
+    exa: process.env.EXA_API_KEY?.trim() || authStoreKey("websearch-exa") || fileKey(join(homedir(), ".exa")),
+    tinyfish:
+      process.env.TINYFISH_API_KEY?.trim() || authStoreKey("websearch-tinyfish") || fileKey(join(homedir(), ".tinyfish")),
   }
 }
 

@@ -60,12 +60,15 @@ mapping: exa gets `date_from`/`date_to` (`startPublishedDate`/
 
 ## Keys and proxy config
 
-Read once at startup; resolution order: env var, then a `~/.<name>` file
-(legacy, e.g. `~/.tavily` from the tavicli convention):
+Read once at startup; resolution order: env var, then the opencode auth store
+(`websearch-tavily` / `websearch-exa` / `websearch-tinyfish` API entries in
+`<xdg data dir>/opencode/auth.json` — these are what the opencode settings UI
+writes), then a `~/.<name>` file (legacy, e.g. `~/.tavily` from the tavicli
+convention):
 
-- `TAVILY_API_KEY` or `~/.tavily`
-- `EXA_API_KEY` or `~/.exa`
-- `TINYFISH_API_KEY` or `~/.tinyfish` (agent.tinyfish.ai/api-keys)
+- `TAVILY_API_KEY` or `websearch-tavily` or `~/.tavily`
+- `EXA_API_KEY` or `websearch-exa` or `~/.exa`
+- `TINYFISH_API_KEY` or `websearch-tinyfish` or `~/.tinyfish` (agent.tinyfish.ai/api-keys)
 
 The llm-proxy hop needs no MCP config on the fleet: it reads the same
 `camalolo` provider settings opencode already has —
