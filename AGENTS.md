@@ -268,8 +268,6 @@ On m2dev, `m2dev-laurent` additionally needs `/home/laurent/.nvm/versions/node/v
 
 Deploys need no idle window: run `/global/deploy` on any server at any time, even with sessions mid-turn (user directive 2026-11-19). The deploy captures busy sessions right before the restart and the next boot re-drives their turns automatically (Resume + notice above), so in-flight work continues instead of aborting. Only restarts issued outside `/global/deploy` (bare `systemctl --user restart opencode`, NSSM restart) bypass that capture and abort active turns — route restarts through `/global/deploy` even for restart-only changes.
 
-Never generate test turns on home.
-
 ### Verify after deploy
 
 - Health: `curl -s http://127.0.0.1:4096/global/health` -> 200.
