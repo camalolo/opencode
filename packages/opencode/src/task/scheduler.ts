@@ -5,13 +5,13 @@ import { Database } from "@opencode-ai/core/database/database"
 import { EventV2 } from "@opencode-ai/core/event"
 import { makeGlobalNode } from "@opencode-ai/core/effect/app-node"
 import { Idle } from "@opencode-ai/core/idle"
-import { SessionV2 } from "@opencode-ai/core/session"
-import { SessionExecution } from "@opencode-ai/core/session/execution"
-import { SessionExecutionLocal } from "@opencode-ai/core/session/execution/local"
-import { SessionMessage } from "@opencode-ai/core/session/message"
 import { ScheduledTask } from "@opencode-ai/core/task/task"
 import { Task } from "@opencode-ai/schema/task"
 import { SupervisedLoop } from "@/effect/supervised"
+import { InstanceStore } from "@/project/instance-store"
+import { SessionPrompt } from "@/session/prompt"
+import { MessageID } from "@/session/schema"
+import { Session } from "@/session/session"
 
 /** How often the scheduler scans for due tasks and pending runs. */
 const TICK = "10 seconds"
@@ -30,6 +30,12 @@ const errorText = (cause: Cause.Cause<unknown>) => {
 const sessionTitle = (task: ScheduledTask.Info, run: ScheduledTask.Run) =>
   `${task.name} - ${new Date(run.scheduledAt).toISOString()}`
 
+type Outcome = {
+  readonly status: "completed" | "cancelled" | "failed"
+  readonly error?: string
+  readonly reason?: Task.RunReason
+}
+
 export interface Interface {
   /** Drains due tasks and pending runs now instead of waiting for the next tick. */
   readonly flush: () => Effect.Effect<void>
@@ -41,17 +47,17 @@ export class Service extends Context.Service<Service, Interface>()("@opencode/Ta
  * Global scheduler for durable scheduled tasks. Every mutation is a row-level
  * claim in sqlite (`session_sleep` convention), so several concurrent
  * schedulers are safe: whichever process wins a slot or a pending run delivers
- * it, and the others skip. Delivery creates a fresh session per run, admits the
- * prompt without waking, then owns the drain itself — the drain fiber's exit is
- * the run's completion verdict, which needs no idle-status event.
+ * it, and the others skip. Delivery creates a fresh unattended v1 session per
+ * run and awaits the prompt turn, whose assistant outcome decides the verdict.
  */
 const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const { db } = yield* Database.Service
     const events = yield* EventV2.Service
-    const session = yield* SessionV2.Service
-    const execution = yield* SessionExecution.Service
+    const instances = yield* InstanceStore.Service
+    const sessions = yield* Session.Service
+    const prompt = yield* SessionPrompt.Service
 
     const publish = Effect.fn("TaskScheduler.publish")(function* (task: ScheduledTask.Info, run: ScheduledTask.Run) {
       yield* events.publish(Task.Event.RunUpdated, { run }, { location: { directory: task.directory } }).pipe(
@@ -71,26 +77,25 @@ const layer = Layer.effect(
       yield* publish(task, finished)
     })
 
-    /** One run: create session, admit prompt, await the drain. */
+    /** One run: create session, admit prompt, await the turn. */
     const runTask = Effect.fn("TaskScheduler.runTask")(function* (task: ScheduledTask.Info, run: ScheduledTask.Run) {
-      const info = yield* session.create({
-        ...(task.agent === undefined ? {} : { agent: task.agent }),
-        ...(task.model === undefined ? {} : { model: task.model }),
-        title: sessionTitle(task, run),
-        unattended: true,
-        location: { directory: task.directory },
-      })
-      yield* ScheduledTask.attachSession(db, run.id, info.id)
-      yield* session.prompt({
-        sessionID: info.id,
-        id: SessionMessage.ID.make(`msg_task_${run.id}`),
-        prompt: { text: task.prompt },
-        delivery: "queue",
-        resume: false,
-      })
-      // Own the drain: its exit is the run verdict, and an operator interrupt
-      // (or the timeout watchdog) interrupts this fiber through the session.
-      yield* execution.resume(info.id)
+      return yield* instances.provide(
+        { directory: task.directory },
+        Effect.gen(function* () {
+          const info = yield* sessions.create({
+            ...(task.agent === undefined ? {} : { agent: task.agent }),
+            ...(task.model === undefined ? {} : { model: task.model }),
+            title: sessionTitle(task, run),
+            unattended: true,
+          })
+          yield* ScheduledTask.attachSession(db, run.id, info.id)
+          return yield* prompt.prompt({
+            sessionID: info.id,
+            messageID: MessageID.make(`msg_task_${run.id}`),
+            parts: [{ type: "text", text: task.prompt }],
+          })
+        }),
+      )
     })
 
     const deliver = Effect.fn("TaskScheduler.deliver")(function* (task: ScheduledTask.Info, run: ScheduledTask.Run) {
@@ -98,11 +103,13 @@ const layer = Layer.effect(
       yield* publish(task, { ...run, status: "running", timeStarted: Date.now() })
       const outcome = yield* runTask(task, run).pipe(
         Effect.matchCauseEffect({
-          onSuccess: () =>
-            Effect.succeed<{ status: "completed" | "cancelled" | "failed"; error?: string; reason?: Task.RunReason }>({
-              status: "completed",
-            }),
-          onFailure: (cause) =>
+          onSuccess: (result): Effect.Effect<Outcome> =>
+            Effect.succeed(
+              result.info.role !== "assistant" || result.info.error?.name === "MessageAbortedError"
+                ? { status: "cancelled" as const, reason: "cancelled" as const }
+                : { status: "completed" as const },
+            ),
+          onFailure: (cause): Effect.Effect<Outcome> =>
             Effect.succeed(
               Cause.hasInterruptsOnly(cause)
                 ? { status: "cancelled" as const, reason: "cancelled" as const }
@@ -160,7 +167,8 @@ const layer = Layer.effect(
           timeout === undefined ? "run timed out" : `run exceeded its ${timeout}ms timeout`,
           "timeout",
         )
-        if (entry.run.sessionID !== undefined) yield* execution.interrupt(entry.run.sessionID)
+        if (entry.run.sessionID !== undefined)
+          yield* instances.provide({ directory: entry.task.directory }, prompt.cancel(entry.run.sessionID))
       }
 
       // Claims, pending runs, and overdue runs keep the fast tick even while
@@ -201,5 +209,5 @@ const layer = Layer.effect(
 export const node = makeGlobalNode({
   service: Service,
   layer,
-  deps: [Database.node, EventV2.node, SessionV2.node, SessionExecutionLocal.node],
+  deps: [Database.node, EventV2.node, InstanceStore.node, Session.node, SessionPrompt.node],
 })

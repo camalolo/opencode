@@ -287,6 +287,19 @@ describe("Session", () => {
     }),
   )
 
+  it.instance("persists the unattended flag on create", () =>
+    Effect.gen(function* () {
+      const session = yield* SessionNs.Service
+      const created = yield* Effect.acquireRelease(session.create({ title: "scheduled", unattended: true }), (info) =>
+        session.remove(info.id).pipe(Effect.ignore),
+      )
+      const saved = yield* session.get(created.id)
+
+      expect(created.unattended).toBe(true)
+      expect(saved.unattended).toBe(true)
+    }),
+  )
+
   it.instance("remove cascades to the session's messages and parts", () =>
     Effect.gen(function* () {
       const session = yield* SessionNs.Service
