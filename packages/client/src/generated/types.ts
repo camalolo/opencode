@@ -272,6 +272,7 @@ export type SessionsListOutput = {
     }
     readonly compactionThreshold?: number
     readonly unattended?: boolean
+    readonly engine?: "v1" | "v2"
   }>
   readonly cursor: { readonly previous?: string | null; readonly next?: string | null }
 }
@@ -336,6 +337,7 @@ export type SessionsCreateOutput = {
     }
     readonly compactionThreshold?: number
     readonly unattended?: boolean
+    readonly engine?: "v1" | "v2"
   }
 }["data"]
 
@@ -376,6 +378,7 @@ export type SessionsGetOutput = {
     }
     readonly compactionThreshold?: number
     readonly unattended?: boolean
+    readonly engine?: "v1" | "v2"
   }
 }["data"]
 

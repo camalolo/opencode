@@ -50,6 +50,7 @@ export const SessionTable = sqliteTable(
     permission: text({ mode: "json" }).$type<PermissionV1.Ruleset>(),
     agent: text(),
     unattended: integer({ mode: "boolean" }),
+    engine: text().$type<"v1" | "v2">(),
     compaction_threshold: real(),
     model: text({ mode: "json" }).$type<{
       id: string

@@ -559,7 +559,9 @@ export function createServerSession(
   const usesCurrentMessages = async (sessionID: string) => {
     if ((await options?.protocol) !== "v1") return true
     if (!data.info[sessionID]) await resolve(sessionID).catch(() => undefined)
-    return data.info[sessionID]?.unattended === true
+    const info = data.info[sessionID]
+    if (info?.engine) return info.engine === "v2"
+    return info?.unattended === true
   }
 
   const fetchMessages = async (sessionID: string, limit: number, before?: string, onAttempt?: () => void) => {

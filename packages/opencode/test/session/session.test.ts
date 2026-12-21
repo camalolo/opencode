@@ -287,7 +287,7 @@ describe("Session", () => {
     }),
   )
 
-  it.instance("persists the unattended flag on create", () =>
+  it.instance("persists the unattended flag and engine on create", () =>
     Effect.gen(function* () {
       const session = yield* SessionNs.Service
       const created = yield* Effect.acquireRelease(session.create({ title: "scheduled", unattended: true }), (info) =>
@@ -297,6 +297,8 @@ describe("Session", () => {
 
       expect(created.unattended).toBe(true)
       expect(saved.unattended).toBe(true)
+      expect(created.engine).toBe("v1")
+      expect(saved.engine).toBe("v1")
     }),
   )
 

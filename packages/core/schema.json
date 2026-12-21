@@ -1,9 +1,9 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "d8608f6b-a417-4c76-bd27-ba578ee85c11",
+  "id": "2aa41132-2296-4c5c-b246-7e5be4c6a1d8",
   "prevIds": [
-    "e0bbf249-f702-4afd-a6b8-945e00dab39d"
+    "d8608f6b-a417-4c76-bd27-ba578ee85c11"
   ],
   "ddl": [
     {
@@ -1649,6 +1649,16 @@
       "default": null,
       "generated": null,
       "name": "unattended",
+      "entityType": "columns",
+      "table": "session"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "engine",
       "entityType": "columns",
       "table": "session"
     },

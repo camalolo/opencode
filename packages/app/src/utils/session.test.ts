@@ -16,6 +16,7 @@ describe("normalizeSessionInfo", () => {
       location: { directory: "/repo/worktree", workspaceID: "workspace-1" },
       subpath: "worktree",
       unattended: true,
+      engine: "v1",
       revert: { messageID: "message-1", partID: "part-1", snapshot: "snapshot", files: [] },
     } as SessionInfo)
 
@@ -35,6 +36,7 @@ describe("normalizeSessionInfo", () => {
       version: "",
       time: { created: 1, updated: 1 },
       unattended: true,
+      engine: "v1",
       revert: { messageID: "message-1", partID: "part-1", snapshot: "snapshot" },
     })
   })

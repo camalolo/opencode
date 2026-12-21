@@ -230,6 +230,7 @@ const layer = Layer.effect(
           title: input.title ?? `New session - ${new Date(now).toISOString()}`,
           agent: input.agent,
           unattended: input.unattended === undefined ? undefined : input.unattended,
+          engine: "v2",
           model: input.model
             ? {
                 id: ModelV2.ID.make(input.model.id),

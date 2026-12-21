@@ -171,5 +171,6 @@ function toLegacySummary(session: SessionV2Info): Session {
     version: "",
     time: session.time,
     unattended: session.unattended,
+    engine: session.engine,
   }
 }

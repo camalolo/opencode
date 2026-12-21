@@ -4,6 +4,7 @@ import { withTimestampedFallback } from "./session-title"
 
 export function normalizeSessionInfo(input: SessionInfo | Session): Session {
   if (!("location" in input)) return input
+  const engine = "engine" in input ? input.engine : undefined
   return {
     id: input.id,
     slug: input.id,
@@ -20,6 +21,7 @@ export function normalizeSessionInfo(input: SessionInfo | Session): Session {
     version: "",
     time: input.time,
     unattended: "unattended" in input ? input.unattended === true : undefined,
+    engine: engine === "v1" || engine === "v2" ? engine : undefined,
     revert: input.revert && {
       messageID: input.revert.messageID,
       partID: input.revert.partID,

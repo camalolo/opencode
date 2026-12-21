@@ -96,6 +96,12 @@ import type {
   GlobalHealthResponses,
   GlobalRestoreStartErrors,
   GlobalRestoreStartResponses,
+  GlobalRetentionPreviewErrors,
+  GlobalRetentionPreviewResponses,
+  GlobalRetentionStartErrors,
+  GlobalRetentionStartResponses,
+  GlobalRetentionStatusErrors,
+  GlobalRetentionStatusResponses,
   GlobalUpgradeErrors,
   GlobalUpgradeResponses,
   InstanceDisposeErrors,
@@ -1414,6 +1420,72 @@ export class Restore extends HeyApiClient {
   }
 }
 
+export class Retention extends HeyApiClient {
+  /**
+   * Preview old sessions
+   *
+   * Count whole sessions (parent session and its children) whose newest activity anywhere is older than the given number of days. Read-only.
+   */
+  public preview<ThrowOnError extends boolean = false>(
+    parameters: {
+      days: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "days" }] }])
+    return (options?.client ?? this.client).get<
+      GlobalRetentionPreviewResponses,
+      GlobalRetentionPreviewErrors,
+      ThrowOnError
+    >({
+      url: "/global/session-retention",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Delete old sessions
+   *
+   * Delete every session the preview would report, in the background. Sessions with a pending sleep are never deleted. Poll the status endpoint for progress.
+   */
+  public start<ThrowOnError extends boolean = false>(
+    parameters?: {
+      days?: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "body", key: "days" }] }])
+    return (options?.client ?? this.client).post<
+      GlobalRetentionStartResponses,
+      GlobalRetentionStartErrors,
+      ThrowOnError
+    >({
+      url: "/global/session-retention",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Get session prune status
+   *
+   * Get progress of the running (or last) background session prune.
+   */
+  public status<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).get<
+      GlobalRetentionStatusResponses,
+      GlobalRetentionStatusErrors,
+      ThrowOnError
+    >({ url: "/global/session-retention/status", ...options })
+  }
+}
+
 export class Global extends HeyApiClient {
   /**
    * Get health
@@ -1488,6 +1560,11 @@ export class Global extends HeyApiClient {
   private _restore?: Restore
   get restore(): Restore {
     return (this._restore ??= new Restore({ client: this.client }))
+  }
+
+  private _retention?: Retention
+  get retention(): Retention {
+    return (this._retention ??= new Retention({ client: this.client }))
   }
 }
 
@@ -3722,6 +3799,7 @@ export class Session2 extends HeyApiClient {
       }
       permission?: PermissionRuleset
       workspaceID?: string
+      unattended?: boolean
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -3739,6 +3817,7 @@ export class Session2 extends HeyApiClient {
             { in: "body", key: "metadata" },
             { in: "body", key: "permission" },
             { in: "body", key: "workspaceID" },
+            { in: "body", key: "unattended" },
           ],
         },
       ],
@@ -6968,6 +7047,7 @@ export class Task extends HeyApiClient {
       }
       name?: string
       description?: string
+      directory?: string
       cron?: string
       timezone?: string
       agent?: string
@@ -6988,6 +7068,7 @@ export class Task extends HeyApiClient {
             { in: "query", key: "location" },
             { in: "body", key: "name" },
             { in: "body", key: "description" },
+            { in: "body", key: "directory" },
             { in: "body", key: "cron" },
             { in: "body", key: "timezone" },
             { in: "body", key: "agent" },

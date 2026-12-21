@@ -109,6 +109,7 @@ export function fromRow(row: SessionRow): Info {
     share,
     metadata: row.metadata ?? undefined,
     unattended: row.unattended ?? undefined,
+    engine: row.engine ?? undefined,
     revert,
     compactionThreshold: row.compaction_threshold ?? undefined,
     permission: row.permission ? [...row.permission] : undefined,
@@ -141,6 +142,7 @@ export function toRow(info: Info) {
     summary_diffs: info.summary?.diffs,
     metadata: info.metadata,
     unattended: info.unattended,
+    engine: info.engine,
     compaction_threshold: info.compactionThreshold ?? null,
     cost: info.cost ?? 0,
     tokens_input: (info.tokens ?? EmptyTokens).input,
@@ -247,6 +249,10 @@ export const Info = Schema.Struct({
   unattended: optional(Schema.Boolean).annotate({
     description: "Runs without a human: permission asks resolve as deny instead of waiting",
   }),
+  engine: optional(Schema.Literals(["v1", "v2"]).annotate({
+    description:
+      "Execution engine that owns the session's messages: v1 writes the message/part tables, v2 writes the session_message projection",
+  })),
   compactionThreshold: optional(UnitFraction),
   time: Time,
   permission: optional(PermissionV1.Ruleset),
@@ -546,6 +552,7 @@ const layer: Layer.Layer<
         metadata: input.metadata,
         permission: input.permission ? [...input.permission] : undefined,
         unattended: input.unattended,
+        engine: "v1",
         cost: 0,
         tokens: EmptyTokens,
         time: {

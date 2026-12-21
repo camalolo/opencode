@@ -252,6 +252,7 @@ export default {
           \`permission\` text,
           \`agent\` text,
           \`unattended\` integer,
+          \`engine\` text,
           \`compaction_threshold\` real,
           \`model\` text,
           \`time_created\` integer NOT NULL,

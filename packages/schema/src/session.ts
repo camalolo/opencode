@@ -48,6 +48,10 @@ export const Info = Schema.Struct({
   unattended: Schema.Boolean.pipe(optional).annotate({
     description: "Runs without a human: permission asks resolve as deny instead of waiting",
   }),
+  engine: Schema.Literals(["v1", "v2"]).pipe(optional).annotate({
+    description:
+      "Execution engine that owns the session's messages: v1 writes the message/part tables, v2 writes the session_message projection",
+  }),
 }).annotate({ identifier: "SessionV2.Info" })
 
 export const ListAnchor = Schema.Struct({

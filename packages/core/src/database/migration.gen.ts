@@ -58,5 +58,6 @@ export const migrations = (
     import("./migration/20261117044300_event_type_time_idx"),
     import("./migration/20261207130000_retention_message_time"),
     import("./migration/20261212052359_greedy_giant_man"),
+    import("./migration/20261221164532_session_engine"),
   ])
 ).map((module) => module.default) satisfies DatabaseMigration.Migration[]

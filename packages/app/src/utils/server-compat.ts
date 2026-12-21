@@ -58,10 +58,10 @@ function mime(uri: string) {
   return match?.[1] ?? "application/octet-stream"
 }
 
-type SessionInfoWithUnattended = SessionInfo & { unattended?: boolean }
+type CompatSessionInfo = SessionInfo & { unattended?: boolean; engine?: "v1" | "v2" }
 
 function sessionInfo(session: Session): SessionInfo {
-  const info: SessionInfoWithUnattended = {
+  const info: CompatSessionInfo = {
     id: session.id,
     parentID: session.parentID,
     projectID: session.projectID,
@@ -78,6 +78,7 @@ function sessionInfo(session: Session): SessionInfo {
     location: { directory: session.directory, workspaceID: session.workspaceID },
     subpath: session.path,
     unattended: session.unattended,
+    engine: session.engine,
     revert: session.revert && {
       messageID: session.revert.messageID,
       partID: session.revert.partID,

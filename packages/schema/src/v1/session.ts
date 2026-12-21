@@ -578,6 +578,10 @@ export const SessionInfo = Schema.Struct({
   unattended: optional(Schema.Boolean.annotate({
     description: "Runs without a human: permission asks resolve as deny instead of waiting",
   })),
+  engine: optional(Schema.Literals(["v1", "v2"]).annotate({
+    description:
+      "Execution engine that owns the session's messages: v1 writes the message/part tables, v2 writes the session_message projection",
+  })),
 }).annotate({ identifier: "Session" })
 export type SessionInfo = typeof SessionInfo.Type
 

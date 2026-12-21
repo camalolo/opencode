@@ -15,6 +15,7 @@ import eventSourcedSessionInputMigration from "@opencode-ai/core/database/migrat
 import contextEpochAgentMigration from "@opencode-ai/core/database/migration/20260605042240_add_context_epoch_agent"
 import simplifyIntegrationCredentialsMigration from "@opencode-ai/core/database/migration/20260611192811_lush_chimera"
 import simplifySessionInputMigration from "@opencode-ai/core/database/migration/20260622202450_simplify_session_input"
+import sessionEngineMigration from "@opencode-ai/core/database/migration/20261221164532_session_engine"
 import { AppNodeBuilder } from "@opencode-ai/core/effect/app-node-builder"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 import { EventV2 } from "@opencode-ai/core/event"
@@ -127,6 +128,32 @@ describe("DatabaseMigration", () => {
         expect(yield* db.get(sql`SELECT agent FROM session_context_epoch WHERE session_id = 'ses_existing'`)).toEqual({
           agent: "build",
         })
+      }),
+    )
+  })
+
+  test("backfills the session engine from the message store", async () => {
+    await run(
+      Effect.gen(function* () {
+        const db = yield* makeDb
+        yield* db.run(sql`CREATE TABLE session (id text PRIMARY KEY, unattended integer)`)
+        yield* db.run(sql`CREATE TABLE message (id text PRIMARY KEY, session_id text NOT NULL)`)
+        yield* db.run(sql`CREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL)`)
+        yield* db.run(
+          sql`INSERT INTO session (id, unattended) VALUES ('v1', 0), ('v2', 0), ('both', 0), ('scheduled', 1), ('idle', null)`,
+        )
+        yield* db.run(sql`INSERT INTO message (id, session_id) VALUES ('m1', 'v1'), ('m2', 'both')`)
+        yield* db.run(sql`INSERT INTO session_message (id, session_id) VALUES ('sm1', 'v2'), ('sm2', 'both')`)
+
+        yield* DatabaseMigration.applyOnly(db, [sessionEngineMigration])
+
+        expect(yield* db.all(sql`SELECT id, engine FROM session ORDER BY id`)).toEqual([
+          { id: "both", engine: "v2" },
+          { id: "idle", engine: "v1" },
+          { id: "scheduled", engine: "v2" },
+          { id: "v1", engine: "v1" },
+          { id: "v2", engine: "v2" },
+        ])
       }),
     )
   })

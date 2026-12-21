@@ -89,7 +89,7 @@ describe("SessionV2.create", () => {
           agent: AgentV2.ID.make("build"),
           model,
         }),
-      ).toMatchObject({ location: { directory: location.directory, workspaceID }, agent: "build", model })
+      ).toMatchObject({ location: { directory: location.directory, workspaceID }, agent: "build", model, engine: "v2" })
     }),
   )
 

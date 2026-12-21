@@ -53,6 +53,7 @@ function sessionRow(info: SessionV1.SessionInfo): typeof SessionTable.$inferInse
     title: info.title,
     agent: info.agent,
     unattended: info.unattended ?? null,
+    engine: info.engine ?? null,
     model: info.model,
     version: info.version,
     share_url: info.share?.url,
