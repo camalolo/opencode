@@ -378,21 +378,21 @@ export function SettingsTasks() {
                             <Show when={entry.run.error}>
                               <div class="text-v2-state-fg-danger">{entry.run.error}</div>
                             </Show>
+                            <Show when={entry.run.sessionID}>
+                              {(sessionID) => (
+                                <ButtonV2
+                                  variant="ghost-muted"
+                                  size="small"
+                                  class="mt-1 w-fit font-mono"
+                                  onClick={() => openSession(entry.task.directory, sessionID())}
+                                >
+                                  {language.t("dialog.tasks.run.session", { id: sessionID() })}
+                                </ButtonV2>
+                              )}
+                            </Show>
                           </>
                         }
-                      >
-                        <Show when={entry.run.sessionID}>
-                          {(sessionID) => (
-                            <ButtonV2
-                              variant="ghost-muted"
-                              size="small"
-                              onClick={() => openSession(entry.task.directory, sessionID())}
-                            >
-                              {language.t("dialog.tasks.run.session", { id: sessionID() })}
-                            </ButtonV2>
-                          )}
-                        </Show>
-                      </SettingsRowV2>
+                      />
                     )
                   }}
                 </For>
