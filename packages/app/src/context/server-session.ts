@@ -21,6 +21,7 @@ import { normalizeSessionInfo } from "@/utils/session"
 import { compareMessages, messageKey, normalizeSessionMessages } from "@/utils/session-message"
 import { dropSessionCaches, pickSessionCacheEvictions, SESSION_CACHE_LIMIT } from "./global-sync/session-cache"
 import { createV2SessionReducer, type V2SessionReduction } from "./server-session-v2-reducer"
+import { createNextSessionReducer, type NextMessage, type NextSessionEvent } from "./server-session-next-reducer"
 import type { ServerApi } from "@/utils/server"
 
 type MessageApi = ServerApi["message"]
@@ -233,6 +234,7 @@ export function createServerSession(
   const inflightTodo = new Map<string, Promise<void>>()
   const optimistic = new Map<string, Map<string, OptimisticItem>>()
   const v2 = createV2SessionReducer()
+  const next = createNextSessionReducer()
   const messageLoads = new Map<string, MessageLoadState>()
   const pendingParts = new Map<string, Map<string, Set<string>>>()
   const orphanParts = new Map<string, Set<string>>()
@@ -988,7 +990,40 @@ export function createServerSession(
       .catch(() => {})
   }
 
-  const applyV2 = (event: OpenCodeEvent) => {
+  const applyNext = (event: NextSessionEvent) => {
+    if (typeof event.data.sessionID !== "string") return
+    const sessionID = event.data.sessionID
+    const reduction = next.reduce(
+      (data.session_message[sessionID] ?? []) as unknown as NextMessage[],
+      event,
+    )
+    if (reduction) projectV2(reduction)
+
+    const info = data.info[sessionID]
+    if (event.type === "session.next.moved" && info) {
+      const location =
+        event.data.location !== null && typeof event.data.location === "object"
+          ? (event.data.location as { directory?: unknown; workspaceID?: unknown })
+          : {}
+      remember({
+        ...info,
+        workspaceID: typeof location.workspaceID === "string" ? location.workspaceID : info.workspaceID,
+        directory: typeof location.directory === "string" ? location.directory : info.directory,
+        path: typeof event.data.subdirectory === "string" ? event.data.subdirectory : info.path,
+        time: { ...info.time, updated: event.created ?? info.time.updated },
+      })
+    }
+    if (
+      event.type === "session.next.revert.staged" ||
+      event.type === "session.next.revert.cleared" ||
+      event.type === "session.next.revert.committed"
+    )
+      void resolve(sessionID, { force: true }).catch(() => {})
+  }
+
+  const applyV2 = (raw: OpenCodeEvent | NextSessionEvent) => {
+    if (raw.type.startsWith("session.next.")) return applyNext(raw as NextSessionEvent)
+    const event = raw as OpenCodeEvent
     if (!("data" in event) || !("sessionID" in event.data) || typeof event.data.sessionID !== "string") return
     const sessionID = event.data.sessionID
     const reduction = v2.reduce(data.session_message[sessionID] ?? [], event)

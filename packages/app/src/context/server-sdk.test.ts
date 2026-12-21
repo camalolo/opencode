@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test"
-import { adaptServerEvent, coalesceServerEvents, enqueueServerEvent, resumeStreamAfterPageShow } from "./server-sdk"
+import {
+  adaptLegacyServerEvent,
+  adaptServerEvent,
+  coalesceServerEvents,
+  enqueueServerEvent,
+  resumeStreamAfterPageShow,
+} from "./server-sdk"
 import type { OpenCodeEvent } from "@opencode-ai/client/promise"
 import type { Event } from "@opencode-ai/sdk/v2/client"
 
@@ -29,6 +35,60 @@ describe("adaptServerEvent", () => {
       properties: { id: "perm_1", sessionID: "ses_1", permission: "read", patterns: ["src/**"] },
       current,
     })
+  })
+
+  test("attaches next session events with a created timestamp from their data", () => {
+    const adapted = adaptServerEvent({
+      id: "evt_next",
+      type: "session.next.text.delta",
+      location: { directory: "/repo" },
+      data: {
+        sessionID: "ses_1",
+        assistantMessageID: "msg_1",
+        textID: "text-0",
+        delta: "hi",
+        timestamp: "2026-12-21T12:02:39.522Z",
+      },
+    } as unknown as OpenCodeEvent)
+
+    expect(adapted.current).toMatchObject({
+      id: "evt_next",
+      type: "session.next.text.delta",
+      created: Date.parse("2026-12-21T12:02:39.522Z"),
+      location: { directory: "/repo" },
+      data: { sessionID: "ses_1", delta: "hi" },
+    })
+  })
+
+  test("adapts next session events delivered over the legacy stream", () => {
+    const adapted = adaptLegacyServerEvent("/repo", {
+      id: "evt_next",
+      type: "session.next.reasoning.delta",
+      properties: {
+        sessionID: "ses_1",
+        assistantMessageID: "msg_1",
+        reasoningID: "reasoning-0",
+        delta: "think",
+        timestamp: 500,
+      },
+    } as unknown as Event)
+
+    expect(adapted).toMatchObject({
+      id: "evt_next",
+      type: "session.next.reasoning.delta",
+      current: {
+        id: "evt_next",
+        type: "session.next.reasoning.delta",
+        created: 500,
+        location: { directory: "/repo" },
+        data: { sessionID: "ses_1", delta: "think" },
+      },
+    })
+  })
+
+  test("leaves legacy events untouched", () => {
+    const payload = { id: "evt_legacy", type: "session.status", properties: { sessionID: "ses_1" } } as Event
+    expect(adaptLegacyServerEvent("/repo", payload)).toBe(payload)
   })
 })
 
@@ -68,6 +128,32 @@ describe("coalesceServerEvents", () => {
 
     expect(result).toHaveLength(1)
     expect(result[0]?.payload.current).toMatchObject({ id: "evt_2", data: { delta: "hello world" } })
+  })
+
+  test("merges adjacent legacy-stream next text deltas", () => {
+    const next = (id: string, value: string) =>
+      adaptLegacyServerEvent("/repo", {
+        id,
+        type: "session.next.text.delta",
+        properties: {
+          sessionID: "ses",
+          assistantMessageID: "msg",
+          textID: "text-0",
+          delta: value,
+          timestamp: 1,
+        },
+      } as unknown as Event)
+    const result = coalesceServerEvents([
+      { directory: "/repo", payload: next("evt_1", "hello ") },
+      { directory: "/repo", payload: next("evt_2", "world") },
+    ])
+
+    expect(result).toHaveLength(1)
+    expect(result[0]?.payload.current).toMatchObject({
+      id: "evt_2",
+      type: "session.next.text.delta",
+      data: { delta: "hello world", textID: "text-0" },
+    })
   })
 
   test("preserves event boundaries and distinct fields", () => {

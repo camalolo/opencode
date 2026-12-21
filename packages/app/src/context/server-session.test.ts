@@ -213,6 +213,64 @@ describe("server session", () => {
     expect(ctx.store.data.part.msg_2_assistant).toMatchObject([{ type: "text", text: "world" }])
   })
 
+  test("projects next session events into current and legacy message state", () => {
+    const ctx = setup({ child: session("child") })
+    ctx.store.remember(session("child"))
+    ctx.store.set("session_message", "child", [
+      {
+        id: "msg_1_user",
+        type: "user",
+        text: "hello",
+        time: { created: 1 },
+      },
+    ])
+    const apply = (input: object) => ctx.store.applyV2(input as OpenCodeEvent)
+
+    apply({
+      id: "evt_step",
+      created: 2,
+      type: "session.next.step.started",
+      location: { directory: "/repo" },
+      data: {
+        sessionID: "child",
+        assistantMessageID: "msg_2_assistant",
+        agent: "build",
+        model: { id: "model", providerID: "provider" },
+        timestamp: 2,
+      },
+    })
+    apply({
+      id: "evt_text_start",
+      created: 3,
+      type: "session.next.text.started",
+      location: { directory: "/repo" },
+      data: { sessionID: "child", assistantMessageID: "msg_2_assistant", textID: "text-0", timestamp: 3 },
+    })
+    apply({
+      id: "evt_text_delta",
+      created: 4,
+      type: "session.next.text.delta",
+      location: { directory: "/repo" },
+      data: {
+        sessionID: "child",
+        assistantMessageID: "msg_2_assistant",
+        textID: "text-0",
+        delta: "world",
+        timestamp: 4,
+      },
+    })
+
+    expect(JSON.parse(JSON.stringify(ctx.store.data.session_message.child?.at(-1)))).toMatchObject({
+      id: "msg_2_assistant",
+      type: "assistant",
+      content: [{ type: "text", id: "text-0", text: "world" }],
+    })
+    expect(ctx.store.data.message.child?.map((message) => message.id)).toEqual(["msg_1_user", "msg_2_assistant"])
+    expect(JSON.parse(JSON.stringify(ctx.store.data.part.msg_2_assistant))).toMatchObject([
+      { id: "msg_2_assistant:text:0", sessionID: "child", messageID: "msg_2_assistant", type: "text", text: "world" },
+    ])
+  })
+
   test("resolves lineage by session ID without directory", async () => {
     const ctx = setup({ child: session("child", "root"), root: session("root") })
 

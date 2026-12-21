@@ -13,19 +13,74 @@ import { useGlobal } from "./global"
 import { ServerScope } from "@/utils/server-scope"
 import { detectServerProtocol, type ServerProtocol } from "@/utils/server-protocol"
 import { createCompatibleApi, type CompatibleApi } from "@/utils/server-compat"
+import { sessionEventTimestamp, type NextSessionEvent } from "./server-session-next-reducer"
 
 const isAbortError = (error: unknown) =>
   error !== null && typeof error === "object" && "name" in error && error.name === "AbortError"
 
 const isStreamClosed = (error: unknown, signal?: AbortSignal) => isAbortError(error) || signal?.aborted === true
-export type ServerEvent = Event & { current?: OpenCodeEvent }
+export type ServerEvent = Event & { current?: OpenCodeEvent | NextSessionEvent }
 type QueuedServerEvent = { directory: string; payload: ServerEvent }
-type CurrentDelta = Extract<
-  OpenCodeEvent,
-  { type: "session.text.delta" | "session.reasoning.delta" | "session.tool.input.delta" | "session.compaction.delta" }
->
+type DeltaEvent = OpenCodeEvent | NextSessionEvent
+type CurrentDelta = {
+  event: DeltaEvent
+  key: string
+  field: "delta" | "text"
+  fragment: string
+}
+
+const NEXT_SESSION_EVENT_PREFIX = "session.next."
+
+const nextSessionEvent = (
+  type: string,
+  id: string | undefined,
+  data: Record<string, unknown>,
+  extra?: { created?: number; metadata?: Record<string, unknown>; location?: NextSessionEvent["location"] },
+): NextSessionEvent | undefined => {
+  if (!type.startsWith(NEXT_SESSION_EVENT_PREFIX)) return
+  return {
+    id,
+    type: type as NextSessionEvent["type"],
+    created: extra?.created ?? sessionEventTimestamp(data.timestamp),
+    ...(extra?.metadata ? { metadata: extra.metadata } : {}),
+    ...(extra?.location ? { location: extra.location } : {}),
+    data,
+  }
+}
+
+export function adaptLegacyServerEvent(directory: string | undefined, payload: Event): ServerEvent {
+  const raw = payload as Event & { id?: string; type?: string; properties?: unknown }
+  if (typeof raw.type !== "string" || !raw.type.startsWith(NEXT_SESSION_EVENT_PREFIX)) return raw
+  const data =
+    raw.properties !== null && typeof raw.properties === "object"
+      ? (raw.properties as Record<string, unknown>)
+      : {}
+  const current = nextSessionEvent(raw.type, raw.id, data, {
+    location: directory ? { directory } : undefined,
+  })
+  if (!current) return raw
+  return { ...raw, current } as ServerEvent
+}
 
 export function adaptServerEvent(event: OpenCodeEvent): ServerEvent {
+  const raw = event as unknown as {
+    id?: string
+    type: string
+    data?: unknown
+    created?: number
+    metadata?: Record<string, unknown>
+    location?: NextSessionEvent["location"]
+  }
+  if (raw.type.startsWith(NEXT_SESSION_EVENT_PREFIX)) {
+    const data = raw.data !== null && typeof raw.data === "object" ? (raw.data as Record<string, unknown>) : {}
+    const current = nextSessionEvent(raw.type, raw.id, data, {
+      created: raw.created,
+      metadata: raw.metadata,
+      location: raw.location,
+    })
+    if (!current) return event as unknown as ServerEvent
+    return { id: raw.id, type: raw.type, properties: data, current } as ServerEvent
+  }
   if (event.type === "permission.v2.asked") {
     return {
       id: event.id,
@@ -83,23 +138,15 @@ export function coalesceServerEvents(events: QueuedServerEvent[]) {
     if (current) {
       const previous = output[output.length - 1]
       const prior = currentDelta(previous?.payload.current)
-      if (
-        previous &&
-        prior &&
-        previous.directory === event.directory &&
-        currentDeltaKey(prior) === currentDeltaKey(current)
-      ) {
-        const fragment = currentDeltaFragment(prior) + currentDeltaFragment(current)
-        const data =
-          current.type === "session.compaction.delta"
-            ? { ...current.data, text: fragment }
-            : { ...current.data, delta: fragment }
+      if (previous && prior && previous.directory === event.directory && prior.key === current.key) {
+        const fragment = prior.fragment + current.fragment
+        const data = { ...(current.event.data as Record<string, unknown>), [current.field]: fragment }
         output[output.length - 1] = {
           directory: event.directory,
           payload: {
             ...event.payload,
             properties: data,
-            current: { ...current, data } as CurrentDelta,
+            current: { ...current.event, data } as ServerEvent["current"],
           } as ServerEvent,
         }
         return
@@ -138,25 +185,38 @@ export function coalesceServerEvents(events: QueuedServerEvent[]) {
   return output
 }
 
-function currentDelta(event: OpenCodeEvent | undefined): CurrentDelta | undefined {
-  if (
-    event?.type === "session.text.delta" ||
-    event?.type === "session.reasoning.delta" ||
-    event?.type === "session.tool.input.delta" ||
-    event?.type === "session.compaction.delta"
-  )
-    return event
-}
-
-function currentDeltaKey(event: CurrentDelta) {
-  if (event.type === "session.tool.input.delta")
-    return `${event.type}:${event.data.sessionID}:${event.data.assistantMessageID}:${event.data.callID}`
-  if (event.type === "session.compaction.delta") return `${event.type}:${event.data.sessionID}`
-  return `${event.type}:${event.data.sessionID}:${event.data.assistantMessageID}:${event.data.ordinal}`
-}
-
-function currentDeltaFragment(event: CurrentDelta) {
-  return event.type === "session.compaction.delta" ? event.data.text : event.data.delta
+function currentDelta(event: DeltaEvent | undefined): CurrentDelta | undefined {
+  if (!event || typeof event.type !== "string") return
+  const data = event.data as Record<string, unknown> | undefined
+  if (!data || typeof data !== "object") return
+  if (event.type === "session.text.delta" || event.type === "session.next.text.delta")
+    return {
+      event,
+      key: `${event.type}:${data.sessionID}:${data.assistantMessageID}:${data.ordinal ?? data.textID}`,
+      field: "delta",
+      fragment: typeof data.delta === "string" ? data.delta : "",
+    }
+  if (event.type === "session.reasoning.delta" || event.type === "session.next.reasoning.delta")
+    return {
+      event,
+      key: `${event.type}:${data.sessionID}:${data.assistantMessageID}:${data.ordinal ?? data.reasoningID}`,
+      field: "delta",
+      fragment: typeof data.delta === "string" ? data.delta : "",
+    }
+  if (event.type === "session.tool.input.delta" || event.type === "session.next.tool.input.delta")
+    return {
+      event,
+      key: `${event.type}:${data.sessionID}:${data.assistantMessageID}:${data.callID}`,
+      field: "delta",
+      fragment: typeof data.delta === "string" ? data.delta : "",
+    }
+  if (event.type === "session.compaction.delta" || event.type === "session.next.compaction.delta")
+    return {
+      event,
+      key: `${event.type}:${data.sessionID}`,
+      field: "text",
+      fragment: typeof data.text === "string" ? data.text : "",
+    }
 }
 
 export function resumeStreamAfterPageShow(event: PageTransitionEvent, start: () => unknown) {
@@ -409,7 +469,9 @@ function createServerSdkContextBase(server: ServerConnection.Any, scope: ServerS
             everConnected = true
             failures = 0
             const legacy = "payload" in event
-            const payload = legacy ? (event.payload as Event) : adaptServerEvent(event)
+            const payload = legacy
+              ? adaptLegacyServerEvent(event.directory, event.payload as Event)
+              : adaptServerEvent(event)
             const marker = legacy ? (payload.type as string) : undefined
             const markerBoot = legacy ? (payload.properties as { boot?: unknown } | undefined)?.boot : undefined
             if (typeof markerBoot === "string") {
