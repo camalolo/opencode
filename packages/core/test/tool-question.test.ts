@@ -15,6 +15,7 @@ const sessionID = SessionV2.ID.make("ses_question_tool_test")
 const assertions: PermissionV2.AssertInput[] = []
 let captured: QuestionV2.AskInput | undefined
 let reject = false
+let unattended = false
 let deny = false
 const capturedInput = () => captured
 const permission = Layer.succeed(
@@ -35,9 +36,12 @@ const question = Layer.succeed(
   QuestionV2.Service,
   QuestionV2.Service.of({
     ask: (input: QuestionV2.AskInput) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
         captured = input
-      }).pipe(Effect.andThen(reject ? Effect.fail(new QuestionV2.RejectedError()) : Effect.succeed([["Build"], []]))),
+        if (unattended) return yield* new QuestionV2.UnattendedError()
+        if (reject) return yield* new QuestionV2.RejectedError()
+        return [["Build"], []]
+      }),
     reply: () => Effect.die("unused"),
     reject: () => Effect.die("unused"),
     list: () => Effect.die("unused"),
@@ -157,6 +161,31 @@ describe("QuestionTool", () => {
 
       const exit = yield* Fiber.await(fiber)
       expect(Exit.isFailure(exit)).toBe(true)
+    }),
+  )
+
+  it.effect("reports questions in unattended sessions as a tool failure", () =>
+    Effect.gen(function* () {
+      captured = undefined
+      unattended = true
+      reject = false
+      deny = false
+      const registryService = yield* ToolRegistry.Service
+
+      expect(
+        yield* settleTool(registryService, {
+          sessionID,
+          ...toolIdentity,
+          call: { type: "tool-call", id: "call-question-unattended", name: "question", input: { questions: [] } },
+        }),
+      ).toEqual({
+        result: {
+          type: "error",
+          value:
+            "No user is available to answer questions in this unattended session. Do not ask questions; continue with your best judgment.",
+        },
+      })
+      unattended = false
     }),
   )
 })

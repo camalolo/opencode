@@ -2,12 +2,17 @@ import { describe, expect } from "bun:test"
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Scope } from "effect"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 import { AppNodeBuilder } from "@opencode-ai/core/effect/app-node-builder"
+import { Database } from "@opencode-ai/core/database/database"
 import { EventV2 } from "@opencode-ai/core/event"
+import { Project } from "@opencode-ai/core/project"
+import { ProjectTable } from "@opencode-ai/core/project/sql"
 import { QuestionV2 } from "@opencode-ai/core/question"
 import { SessionV2 } from "@opencode-ai/core/session"
+import { SessionTable } from "@opencode-ai/core/session/sql"
+import { AbsolutePath } from "@opencode-ai/core/schema"
 import { testEffect } from "./lib/effect"
 
-const questions = AppNodeBuilder.build(LayerNode.group([EventV2.node, QuestionV2.node]))
+const questions = AppNodeBuilder.build(LayerNode.group([Database.node, EventV2.node, QuestionV2.node]))
 const it = testEffect(questions)
 
 const sessionID = SessionV2.ID.make("ses_question_test")
@@ -107,6 +112,38 @@ describe("QuestionV2", () => {
       expect(yield* service.reject(unknown).pipe(Effect.flip)).toEqual(
         new QuestionV2.NotFoundError({ requestID: unknown }),
       )
+    }),
+  )
+
+  it.effect("fails fast for unattended sessions", () =>
+    Effect.gen(function* () {
+      const service = yield* QuestionV2.Service
+      const { db } = yield* Database.Service
+      const unattended = SessionV2.ID.make("ses_question_unattended")
+      yield* db
+        .insert(ProjectTable)
+        .values({ id: Project.ID.global, worktree: AbsolutePath.make("/project"), sandboxes: [] })
+        .onConflictDoNothing()
+        .run()
+        .pipe(Effect.orDie)
+      yield* db
+        .insert(SessionTable)
+        .values({
+          id: unattended,
+          project_id: Project.ID.global,
+          slug: "unattended",
+          directory: "/project",
+          title: "unattended",
+          version: "test",
+          unattended: true,
+        })
+        .onConflictDoNothing()
+        .run()
+        .pipe(Effect.orDie)
+
+      const error = yield* service.ask({ sessionID: unattended, questions: [question] }).pipe(Effect.flip)
+      expect(error).toBeInstanceOf(QuestionV2.UnattendedError)
+      expect(yield* service.list()).toEqual([])
     }),
   )
 

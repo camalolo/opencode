@@ -77,7 +77,12 @@ const layer = Layer.effectDiscard(
                       questions: input.questions,
                       tool: { messageID: context.assistantMessageID, callID: context.toolCallID },
                     })
-                    .pipe(Effect.orDie),
+                    .pipe(
+                      Effect.catchTag("QuestionV2.RejectedError", (error) => Effect.die(error)),
+                      Effect.catchTag("QuestionV2.UnattendedError", (error) =>
+                        Effect.fail(new ToolFailure({ message: error.message })),
+                      ),
+                    ),
                 ),
                 Effect.map((answers) => ({ answers })),
               ),

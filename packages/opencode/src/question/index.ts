@@ -4,6 +4,7 @@ import { InstanceState } from "@/effect/instance-state"
 import { SessionID } from "@/session/schema"
 import { QuestionID } from "./schema"
 import { EventV2Bridge } from "@/event-v2-bridge"
+import { Session } from "@/session/session"
 import { QuestionV1 } from "@opencode-ai/schema/question-v1"
 
 export const Option = QuestionV1.Option
@@ -30,6 +31,12 @@ export class RejectedError extends Schema.TaggedErrorClass<RejectedError>()("Que
   }
 }
 
+export class UnattendedError extends Schema.TaggedErrorClass<UnattendedError>()("QuestionUnattendedError", {}) {
+  override get message() {
+    return "No user is available to answer questions in this unattended session. Do not ask questions; continue with your best judgment."
+  }
+}
+
 export class NotFoundError extends Schema.TaggedErrorClass<NotFoundError>()("Question.NotFoundError", {
   requestID: QuestionID,
 }) {}
@@ -50,7 +57,7 @@ export interface Interface {
     sessionID: SessionID
     questions: ReadonlyArray<Info>
     tool?: Tool
-  }) => Effect.Effect<ReadonlyArray<Answer>, RejectedError>
+  }) => Effect.Effect<ReadonlyArray<Answer>, RejectedError | UnattendedError>
   readonly reply: (input: {
     requestID: QuestionID
     answers: ReadonlyArray<Answer>
@@ -65,6 +72,7 @@ const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const events = yield* EventV2Bridge.Service
+    const sessions = yield* Session.Service
     const state = yield* InstanceState.make<State>(
       Effect.fn("Question.state")(function* () {
         const state = {
@@ -89,6 +97,14 @@ const layer = Layer.effect(
       questions: ReadonlyArray<Info>
       tool?: Tool
     }) {
+      // Unattended sessions have nobody to answer; fail fast instead of
+      // publishing a request that would wait for a human.
+      const unattended = yield* sessions.get(input.sessionID).pipe(
+        Effect.map((info) => info.unattended === true),
+        Effect.catchTag("NotFoundError", () => Effect.succeed(false)),
+      )
+      if (unattended) return yield* new UnattendedError()
+
       const pending = (yield* InstanceState.get(state)).pending
       const id = QuestionID.ascending()
       yield* Effect.logInfo("asking", { id, questions: input.questions.length })
@@ -162,6 +178,6 @@ const layer = Layer.effect(
   }),
 )
 
-export const node = LayerNode.make({ service: Service, layer: layer, deps: [EventV2Bridge.node] })
+export const node = LayerNode.make({ service: Service, layer: layer, deps: [EventV2Bridge.node, Session.node] })
 
 export * as Question from "."

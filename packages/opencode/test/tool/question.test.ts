@@ -1,8 +1,10 @@
 import { describe, expect } from "bun:test"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
-import { Effect, Fiber, Queue } from "effect"
+import { SessionProjector } from "@opencode-ai/core/session/projector"
+import { Cause, Effect, Fiber, Queue } from "effect"
 import { QuestionTool } from "../../src/tool/question"
 import { Question } from "../../src/question"
+import { Session } from "../../src/session/session"
 import { SessionID, MessageID } from "../../src/session/schema"
 import { Agent } from "../../src/agent/agent"
 import { Truncate } from "@/tool/truncate"
@@ -21,7 +23,9 @@ const ctx = {
 }
 
 const it = testEffect(
-  LayerNode.compile(LayerNode.group([Question.node, EventV2Bridge.node, Truncate.node, Agent.node])),
+  LayerNode.compile(
+    LayerNode.group([Question.node, Session.node, EventV2Bridge.node, SessionProjector.node, Truncate.node, Agent.node]),
+  ),
 )
 
 const pending = Effect.fn("QuestionToolTest.pending")(function* (question: Question.Interface) {
@@ -87,6 +91,34 @@ describe("tool.question", () => {
 
       const result = yield* Fiber.join(fiber)
       expect(result.output).toContain(`"What is your favorite animal?"="Dog"`)
+    }),
+  )
+
+  it.instance("fails instead of waiting for a human in unattended sessions", () =>
+    Effect.gen(function* () {
+      const question = yield* Question.Service
+      const sessions = yield* Session.Service
+      const session = yield* Effect.acquireRelease(
+        sessions.create({ title: "scheduled", unattended: true }),
+        (info) => sessions.remove(info.id).pipe(Effect.ignore),
+      )
+      const questions = [
+        {
+          question: "Proceed with the deploy?",
+          header: "Deploy",
+          options: [],
+        },
+      ]
+      const toolInfo = yield* QuestionTool
+      const tool = yield* toolInfo.init()
+
+      const error = yield* question.ask({ sessionID: session.id, questions }).pipe(Effect.flip)
+      expect(error).toBeInstanceOf(Question.UnattendedError)
+
+      const exit = yield* tool.execute({ questions }, { ...ctx, sessionID: session.id }).pipe(Effect.exit)
+      expect(exit._tag).toBe("Failure")
+      if (exit._tag === "Failure") expect(Cause.squash(exit.cause)).toBeInstanceOf(Question.UnattendedError)
+      expect(yield* question.list()).toEqual([])
     }),
   )
 

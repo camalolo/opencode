@@ -141,7 +141,12 @@ const layer = Layer.effectDiscard(
                   ],
                   tool: { messageID: context.assistantMessageID, callID: context.toolCallID },
                 })
-                .pipe(Effect.catchTag("QuestionV2.RejectedError", () => Effect.succeed([[] as string[]])))
+                .pipe(
+                  Effect.catchTag("QuestionV2.RejectedError", () => Effect.succeed([[] as string[]])),
+                  Effect.catchTag("QuestionV2.UnattendedError", (error) =>
+                    Effect.fail(new ToolFailure({ message: error.message })),
+                  ),
+                )
 
               const secret = answers[0]?.[0]
               if (secret) {
