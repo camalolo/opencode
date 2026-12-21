@@ -209,7 +209,7 @@ async function main() {
   }
 
   // --------------------------------------------- E: mock llm-proxy (deterministic)
-  console.log("\n== E: mock llm-proxy (request/arg mapping + forced provider + 500) ==")
+  console.log("\n== E: mock llm-proxy (request/arg mapping + rich features + forced provider + 500) ==")
   const seen: { path: string; auth: string | null; body: any }[] = []
   const mock = Bun.serve({
     port: 0,
@@ -227,14 +227,57 @@ async function main() {
           provider: "mock",
           count: 1,
           limit: body?.limit ?? 8,
+          ...(body?.date_strict
+            ? {
+                filters: {
+                  applied: true,
+                  applied_by: { dates: true },
+                  date_mode: "strict",
+                  date_strict: true,
+                },
+              }
+            : {}),
         })
       }
       if (url.pathname === "/api/scrape") {
+        if (body?.format === "text") {
+          return new Response(`plain text for ${body?.url}`, {
+            headers: { "content-type": "text/plain; charset=utf-8" },
+          })
+        }
+        if (body?.format === "screenshot" || body?.format === "image") {
+          return new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), {
+            headers: { "content-type": "image/png" },
+          })
+        }
+        if (body?.url === "https://no-main.test/page" && body?.onlyMainContent !== false) {
+          return Response.json(
+            {
+              error: {
+                code: "no_main_content",
+                message: "No main content could be extracted — retry with onlyMainContent=false to get the raw page body.",
+              },
+            },
+            { status: 422 },
+          )
+        }
         return Response.json({
           url: body?.url,
           title: "Proxy Page",
           content: `proxy content for ${body?.url}`,
           provider: "mock",
+          published: "2026-01-02",
+          extraction: body?.onlyMainContent === false ? "raw" : "article",
+          chars: `proxy content for ${body?.url}`.length,
+          ...(body?.screenshot
+            ? {
+                screenshot:
+                  body?.url === "https://datauri.test/x"
+                    ? "data:image/jpeg;base64,/9j/4AAQ"
+                    : "https://img.test/shot.png",
+                screenshot_full_page: body?.fullPage === true,
+              }
+            : {}),
         })
       }
       return new Response("not found", { status: 404 })
@@ -301,6 +344,132 @@ async function main() {
       bad.result?.isError === true && /llmproxy\/api\/search: HTTP 500/.test(bad.result?.content?.[0]?.text ?? ""),
       `mock search 500: clean isError (${bad.result?.content?.[0]?.text?.slice(0, 70)}…)`,
     )
+
+    // ---- rich search params + truthful response passthrough ----
+    const rich = await proxyClient.request("tools/call", {
+      name: "search",
+      arguments: {
+        query: "rich test",
+        max_results: 7,
+        date_from: "2026-01-01",
+        date_to: "2026-12-31",
+        date_strict: true,
+        snippet_length: 1200,
+        detail: "long",
+        language: "en",
+        location: "US",
+      },
+    })
+    const richJ = payload(rich)
+    const richReq = seen.filter((r) => r.path === "/api/search").at(-1)
+    ok(
+      richReq?.body?.date_from === "2026-01-01" &&
+        richReq?.body?.date_to === "2026-12-31" &&
+        richReq?.body?.date_strict === true &&
+        richReq?.body?.snippet_length === 1200 &&
+        richReq?.body?.detail === "long" &&
+        richReq?.body?.language === "en" &&
+        richReq?.body?.location === "US" &&
+        richReq?.body?.limit === 7,
+      `mock search rich args mapped (${JSON.stringify(richReq?.body)})`,
+    )
+    ok(
+      richJ?.provider === "llmproxy" &&
+        richJ?.upstream === "mock" &&
+        richJ?.count === 1 &&
+        richJ?.limit === 7 &&
+        richJ?.filters?.applied === true &&
+        richJ?.filters?.date_strict === true,
+      `mock search rich response passthrough (upstream=${richJ?.upstream}, filters=${JSON.stringify(richJ?.filters)})`,
+    )
+
+    // ---- rich scrape params + response fields ----
+    const richScrape = await proxyClient.request("tools/call", {
+      name: "scrape",
+      arguments: {
+        urls: ["https://rich.test/a"],
+        depth: "advanced",
+        only_main_content: false,
+        screenshot: "full",
+        full_page: true,
+      },
+    })
+    const richScrapeJ = payload(richScrape)
+    const richScrapeReq = seen.filter((r) => r.path === "/api/scrape").at(-1)
+    ok(
+      richScrapeReq?.body?.depth === "advanced" &&
+        richScrapeReq?.body?.onlyMainContent === false &&
+        richScrapeReq?.body?.screenshot === "full" &&
+        richScrapeReq?.body?.fullPage === true,
+      `mock scrape rich args mapped (${JSON.stringify(richScrapeReq?.body)})`,
+    )
+    const richR = richScrapeJ?.results?.[0]
+    ok(
+      richR?.served_by === "mock" &&
+        richR?.published === "2026-01-02" &&
+        richR?.extraction === "raw" &&
+        richR?.chars === "proxy content for https://rich.test/a".length &&
+        richR?.screenshot === "https://img.test/shot.png" &&
+        richR?.screenshot_full_page === true,
+      `mock scrape rich response mapped (${JSON.stringify(richR)?.slice(0, 160)})`,
+    )
+
+    // ---- 422 no_main_content → automatic raw retry ----
+    const before = seen.filter((r) => r.path === "/api/scrape" && r.body?.url === "https://no-main.test/page").length
+    const retry = await proxyClient.request("tools/call", {
+      name: "scrape",
+      arguments: { urls: ["https://no-main.test/page"] },
+    })
+    const retryJ = payload(retry)
+    const retryReqs = seen.filter((r) => r.path === "/api/scrape" && r.body?.url === "https://no-main.test/page")
+    ok(!retry.result?.isError && retryJ?.results?.[0]?.extraction === "raw", "mock scrape: 422 no_main_content retried raw")
+    ok(
+      retryReqs.length === before + 2 &&
+        retryReqs[retryReqs.length - 2]?.body?.onlyMainContent === undefined &&
+        retryReqs[retryReqs.length - 1]?.body?.onlyMainContent === false,
+      "mock scrape: retry sequence default → onlyMainContent=false",
+    )
+
+    // ---- format=text ----
+    const textRes = await proxyClient.request("tools/call", {
+      name: "scrape",
+      arguments: { urls: ["https://t.test/x"], format: "text" },
+    })
+    const textJ = payload(textRes)
+    ok(
+      !textRes.result?.isError && textJ?.results?.[0]?.content === "plain text for https://t.test/x",
+      `mock scrape format=text (${textJ?.results?.[0]?.content})`,
+    )
+
+    // ---- format=screenshot → MCP image block, no base64 in the JSON block ----
+    const shot = await proxyClient.request("tools/call", {
+      name: "scrape",
+      arguments: { urls: ["https://s.test/x"], format: "screenshot" },
+    })
+    const imgBlock = shot.result?.content?.find((c: any) => c.type === "image")
+    const shotJ = payload(shot)
+    ok(
+      !shot.result?.isError &&
+        imgBlock?.mimeType === "image/png" &&
+        imgBlock?.data === "iVBORw0KGgo=" &&
+        shotJ?.results?.[0]?.image === undefined,
+      `mock scrape format=screenshot: image block (${imgBlock?.mimeType}, ${imgBlock?.data}), metadata json clean`,
+    )
+
+    // ---- data-URI screenshot → image block instead of base64 in JSON ----
+    const duri = await proxyClient.request("tools/call", {
+      name: "scrape",
+      arguments: { urls: ["https://datauri.test/x"], screenshot: "viewport" },
+    })
+    const duriImg = duri.result?.content?.find((c: any) => c.type === "image")
+    const duriJ = payload(duri)
+    ok(
+      !duri.result?.isError &&
+        duriImg?.mimeType === "image/jpeg" &&
+        duriImg?.data === "/9j/4AAQ" &&
+        duriJ?.results?.[0]?.screenshot === undefined,
+      `mock scrape data-URI screenshot: image block (${duriImg?.mimeType}), no base64 in json`,
+    )
   } finally {
     await proxyClient.stop()
     await mock.stop(true)
@@ -335,6 +504,32 @@ async function main() {
     ok(
       fp.result?.isError === true && /no base URL configured/.test(fp.result?.content?.[0]?.text ?? ""),
       "forced llmproxy without config: clean isError",
+    )
+
+    // Filters are hard requirements: no capable provider → explicit refusal (offline).
+    const fs = await keylessClient.request("tools/call", {
+      name: "search",
+      arguments: { query: "test", snippet_length: 1200 },
+    })
+    ok(
+      fs.result?.isError === true && /can honor/.test(fs.result?.content?.[0]?.text ?? "") && /snippet/.test(fs.result?.content?.[0]?.text ?? ""),
+      `search rich filter without capable provider: explicit refusal (${fs.result?.content?.[0]?.text})`,
+    )
+    const fshot = await keylessClient.request("tools/call", {
+      name: "scrape",
+      arguments: { urls: ["https://example.com"], format: "screenshot" },
+    })
+    ok(
+      fshot.result?.isError === true && /screenshots/.test(fshot.result?.content?.[0]?.text ?? ""),
+      `scrape screenshot without llmproxy: explicit refusal (${fshot.result?.content?.[0]?.text})`,
+    )
+    const fforce = await keylessClient.request("tools/call", {
+      name: "search",
+      arguments: { query: "test", provider: "exa", date_strict: true },
+    })
+    ok(
+      fforce.result?.isError === true && /cannot honor/.test(fforce.result?.content?.[0]?.text ?? ""),
+      `forced provider that cannot honor filter: explicit refusal (${fforce.result?.content?.[0]?.text})`,
     )
   } finally {
     await keylessClient.stop()

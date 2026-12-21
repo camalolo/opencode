@@ -13,7 +13,21 @@ const BROWSER_UA =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
 
 export type SearchResult = { title: string; url: string; snippet: string }
-export type ScrapeResult = { url: string; title?: string; content: string }
+export type ScrapeResult = {
+  url: string
+  title?: string
+  content: string
+  published?: string
+  extraction?: string
+  chars?: number
+  /** Upstream provider that served this URL (llmproxy reports its own winner). */
+  served_by?: string
+  /** Screenshot location (URL or data URI) when a screenshot was requested. */
+  screenshot?: string
+  screenshot_full_page?: boolean
+  /** Raw image bytes for format=screenshot|image (moved to MCP image blocks). */
+  image?: { mimeType: string; data: string }
+}
 
 // ---------------------------------------------------------------------------
 // Keys
@@ -95,6 +109,28 @@ export function loadKeys() {
 // HTTP helper
 // ---------------------------------------------------------------------------
 
+export class HttpError extends Error {
+  status: number
+  bodyText: string
+  parsed: any
+
+  constructor(label: string, status: number, bodyText: string, parsed: any) {
+    super(`${label}: HTTP ${status} — ${bodyText.slice(0, 300)}`)
+    this.name = "HttpError"
+    this.status = status
+    this.bodyText = bodyText
+    this.parsed = parsed
+  }
+}
+
+function tryJson(text: string): any {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
 async function httpJson(url: string, init: RequestInit, label: string, timeoutMs = TIMEOUT_MS): Promise<any> {
   const ac = new AbortController()
   const timer = setTimeout(() => ac.abort(), timeoutMs)
@@ -102,14 +138,11 @@ async function httpJson(url: string, init: RequestInit, label: string, timeoutMs
     const res = await fetch(url, { ...init, signal: ac.signal })
     const text = await res.text()
     if (!res.ok) {
-      throw new Error(`${label}: HTTP ${res.status} — ${text.slice(0, 300)}`)
+      throw new HttpError(label, res.status, text, tryJson(text))
     }
     if (!text) return {}
-    try {
-      return JSON.parse(text)
-    } catch {
-      return { raw: text.slice(0, MAX_CONTENT) }
-    }
+    const parsed = tryJson(text)
+    return parsed !== undefined ? parsed : { raw: text.slice(0, MAX_CONTENT) }
   } catch (e: any) {
     if (e?.name === "AbortError") throw new Error(`${label}: timed out after ${timeoutMs / 1000}s`)
     throw e
@@ -125,35 +158,103 @@ async function httpJson(url: string, init: RequestInit, label: string, timeoutMs
 
 const PROXY_TIMEOUT_MS = 45_000
 
-async function proxyPost(path: string, body: Record<string, any>, key?: string): Promise<any> {
+type ProxyResponse = { status: number; contentType: string; text: string; bytes: Uint8Array }
+
+async function proxyRequest(
+  path: string,
+  body: Record<string, any>,
+  key: string | undefined,
+  accept = "application/json",
+): Promise<ProxyResponse> {
   if (!LLM_PROXY.base) {
     throw new Error("llmproxy: no base URL configured (set LLM_PROXY_URL or provider.camalolo.options.baseURL)")
   }
-  const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "application/json" }
+  const headers: Record<string, string> = { "Content-Type": "application/json", Accept: accept }
   if (key) headers.Authorization = `Bearer ${key}`
-  return httpJson(
-    `${LLM_PROXY.base}${path}`,
-    { method: "POST", headers, body: JSON.stringify(body) },
-    `llmproxy${path}`,
-    PROXY_TIMEOUT_MS,
-  )
+  const label = `llmproxy${path}`
+  const ac = new AbortController()
+  const timer = setTimeout(() => ac.abort(), PROXY_TIMEOUT_MS)
+  try {
+    const res = await fetch(`${LLM_PROXY.base}${path}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal: ac.signal,
+    })
+    const bytes = new Uint8Array(await res.arrayBuffer())
+    const text = new TextDecoder().decode(bytes)
+    if (!res.ok) throw new HttpError(label, res.status, text, tryJson(text))
+    return { status: res.status, contentType: res.headers.get("content-type") ?? "", text, bytes }
+  } catch (e: any) {
+    if (e?.name === "AbortError") throw new Error(`${label}: timed out after ${PROXY_TIMEOUT_MS / 1000}s`)
+    throw e
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function proxyPost(path: string, body: Record<string, any>, key?: string): Promise<any> {
+  const res = await proxyRequest(path, body, key)
+  if (!res.text) return {}
+  const parsed = tryJson(res.text)
+  return parsed !== undefined ? parsed : { raw: res.text.slice(0, MAX_CONTENT) }
 }
 
 export async function llmproxySearchN(
   args: any,
   key?: string,
-): Promise<{ provider: string; results: SearchResult[] }> {
+): Promise<{ provider: string; results: SearchResult[]; [key: string]: any }> {
   const body: Record<string, any> = { query: String(args?.query ?? ""), limit: Number(args?.max_results ?? 5) }
   if (args?.recency) body.date = String(args.recency)
   if (Array.isArray(args?.include_domains) && args.include_domains.length) body.sites = args.include_domains
   if (Array.isArray(args?.exclude_domains) && args.exclude_domains.length) body.exclude_sites = args.exclude_domains
+  if (args?.date_from) body.date_from = String(args.date_from)
+  if (args?.date_to) body.date_to = String(args.date_to)
+  if (typeof args?.date_strict === "boolean") body.date_strict = args.date_strict
+  if (args?.snippet_length != null) body.snippet_length = Number(args.snippet_length)
+  if (args?.detail) body.detail = String(args.detail)
+  if (args?.language) body.language = String(args.language)
+  if (args?.location) body.location = String(args.location)
   const data = await proxyPost("/api/search", body, key)
   const results: SearchResult[] = (data?.results ?? []).map((r: any) => ({
     title: r?.title ?? "",
     url: r?.url ?? "",
     snippet: truncate(r?.snippet, 4000),
   }))
-  return { provider: "llmproxy", results }
+  // Pass the proxy's truthful reporting through: upstream provider, filter
+  // application/truncation notes, ranking stats and empty-reason.
+  return {
+    provider: "llmproxy",
+    ...(data?.provider ? { upstream: data.provider } : {}),
+    results,
+    ...(typeof data?.count === "number" ? { count: data.count } : {}),
+    ...(typeof data?.limit === "number" ? { limit: data.limit } : {}),
+    ...(data?.empty_reason ? { empty_reason: data.empty_reason } : {}),
+    ...(data?.stats ? { stats: data.stats } : {}),
+    ...(data?.filters ? { filters: data.filters } : {}),
+  }
+}
+
+// Data-URI screenshots (PageSpeed Insights) can be huge: surface them as an
+// MCP image block instead of dumping base64 into the JSON text block.
+function dataUriImage(uri: unknown): { mimeType: string; data: string } | undefined {
+  if (typeof uri !== "string") return undefined
+  const m = /^data:([^;,]+)(;base64)?,([\s\S]*)$/i.exec(uri)
+  if (!m) return undefined
+  const raw = m[3] ?? ""
+  return {
+    mimeType: m[1] || "image/png",
+    data: m[2] ? raw : Buffer.from(decodeURIComponent(raw), "utf8").toString("base64"),
+  }
+}
+
+export function scrapeScreenshotRequested(args: any): boolean {
+  const format = typeof args?.format === "string" ? args.format.toLowerCase() : "json"
+  if (format === "screenshot" || format === "image") return true
+  const s = args?.screenshot
+  if (s === undefined || s === null || s === "") return false
+  if (typeof s === "boolean") return s
+  return !["0", "false", "no", "off"].includes(String(s).trim().toLowerCase())
 }
 
 export async function llmproxyScrapeN(
@@ -162,16 +263,63 @@ export async function llmproxyScrapeN(
 ): Promise<{ provider: string; results: ScrapeResult[] }> {
   const urls: string[] = args?.urls
   if (!Array.isArray(urls) || urls.length === 0) throw new Error("llmproxy scrape: urls[] required")
-  const settled = await Promise.allSettled(
-    urls.map(async (url) => {
-      const data = await proxyPost("/api/scrape", { url }, key)
+  const format = typeof args?.format === "string" ? args.format.toLowerCase() : "json"
+  const imageMode = format === "screenshot" || format === "image"
+  const accept = imageMode ? "image/*" : format === "text" ? "text/plain" : "application/json"
+
+  const scrapeOne = async (url: string): Promise<ScrapeResult> => {
+    const requestedRaw = args?.only_main_content === undefined ? undefined : Boolean(args.only_main_content)
+    const body = (onlyMain: boolean | undefined) => {
+      const b: Record<string, any> = { url }
+      if (format !== "json" || imageMode) b.format = format
+      if (args?.depth && args.depth !== "auto") b.depth = String(args.depth)
+      if (onlyMain !== undefined) b.onlyMainContent = onlyMain
+      if (args?.screenshot !== undefined) b.screenshot = args.screenshot
+      if (args?.full_page !== undefined) b.fullPage = Boolean(args.full_page)
+      return b
+    }
+    const post = (onlyMain: boolean | undefined) => proxyRequest("/api/scrape", body(onlyMain), key, accept)
+    let res: ProxyResponse
+    try {
+      res = await post(requestedRaw)
+    } catch (e: any) {
+      // The proxy's honest 422 tells the caller to retry raw when every
+      // candidate only returned navigation/chrome — do that automatically.
+      if (
+        e instanceof HttpError &&
+        e.status === 422 &&
+        e.parsed?.error?.code === "no_main_content" &&
+        requestedRaw !== false
+      ) {
+        res = await post(false)
+      } else {
+        throw e
+      }
+    }
+    if (imageMode) {
       return {
-        url: data?.url ?? url,
-        ...(data?.title ? { title: data.title } : {}),
-        content: truncate(data?.content),
-      } satisfies ScrapeResult
-    }),
-  )
+        url,
+        content: "",
+        image: { mimeType: res.contentType || "image/png", data: Buffer.from(res.bytes).toString("base64") },
+      }
+    }
+    if (format === "text") return { url, content: truncate(res.text) }
+    const data = res.text ? tryJson(res.text) ?? {} : {}
+    const embedded = dataUriImage(data?.screenshot)
+    return {
+      url: data?.url ?? url,
+      ...(data?.title ? { title: data.title } : {}),
+      content: truncate(data?.content),
+      ...(data?.published ? { published: data.published } : {}),
+      ...(data?.extraction ? { extraction: data.extraction } : {}),
+      ...(typeof data?.chars === "number" ? { chars: data.chars } : {}),
+      ...(data?.provider ? { served_by: data.provider } : {}),
+      ...(embedded ? { image: embedded } : data?.screenshot ? { screenshot: data.screenshot } : {}),
+      ...(data?.screenshot_full_page !== undefined ? { screenshot_full_page: data.screenshot_full_page } : {}),
+    }
+  }
+
+  const settled = await Promise.allSettled(urls.map(scrapeOne))
   const results: ScrapeResult[] = []
   const errors: string[] = []
   for (const item of settled) {
@@ -180,6 +328,54 @@ export async function llmproxyScrapeN(
   }
   if (results.length === 0) throw new Error(`llmproxy scrape: ${errors.join("; ")}`)
   return { provider: "llmproxy", results }
+}
+
+// ---------------------------------------------------------------------------
+// Capabilities — requested filters are a hard requirement, mirroring the
+// proxy: a provider that cannot honor a filter is never used as an unfiltered
+// fallback, and a request no provider can honor fails explicitly.
+// ---------------------------------------------------------------------------
+
+export type SearchCap = "sites" | "excludeSites" | "dates" | "dateRange" | "dateStrict" | "snippet" | "locale"
+
+const SEARCH_CAPS: Record<string, Record<SearchCap, boolean>> = {
+  llmproxy: { sites: true, excludeSites: true, dates: true, dateRange: true, dateStrict: true, snippet: true, locale: true },
+  tavily: { sites: true, excludeSites: true, dates: true, dateRange: false, dateStrict: false, snippet: false, locale: false },
+  tinyfish: { sites: true, excludeSites: false, dates: true, dateRange: false, dateStrict: false, snippet: false, locale: false },
+  exa: { sites: true, excludeSites: true, dates: true, dateRange: true, dateStrict: false, snippet: false, locale: false },
+  duckduckgo: { sites: true, excludeSites: true, dates: true, dateRange: false, dateStrict: false, snippet: false, locale: false },
+}
+
+const NO_SEARCH_CAPS: Record<SearchCap, boolean> = {
+  sites: false,
+  excludeSites: false,
+  dates: false,
+  dateRange: false,
+  dateStrict: false,
+  snippet: false,
+  locale: false,
+}
+
+export function requestedSearchFilters(args: any): SearchCap[] {
+  const need: SearchCap[] = []
+  if (Array.isArray(args?.include_domains) && args.include_domains.length) need.push("sites")
+  if (Array.isArray(args?.exclude_domains) && args.exclude_domains.length) need.push("excludeSites")
+  if (args?.recency) need.push("dates")
+  if (args?.date_from || args?.date_to) need.push("dateRange")
+  if (args?.date_strict) need.push("dateStrict")
+  if (args?.snippet_length != null || args?.detail) need.push("snippet")
+  if (args?.language || args?.location) need.push("locale")
+  return need
+}
+
+export function searchSupports(provider: string, args: any): boolean {
+  const caps = SEARCH_CAPS[provider] ?? NO_SEARCH_CAPS
+  return requestedSearchFilters(args).every((k) => caps[k])
+}
+
+export function scrapeSupports(provider: string, args: any): boolean {
+  if (!scrapeScreenshotRequested(args)) return true
+  return provider === "llmproxy"
 }
 
 // ---------------------------------------------------------------------------
@@ -287,6 +483,7 @@ export async function tavilySearchN(args: any, key: string): Promise<{ provider:
     exclude_domains: asIs,
   })
   body.max_results ??= 5
+  if (args?.recency && !body.time_range) body.time_range = String(args.recency)
   const data = await tavily("/search", body, key)
   const results: SearchResult[] = (data?.results ?? []).map((r: any) => ({
     title: r?.title ?? "",
@@ -300,6 +497,7 @@ export async function tavilyScrapeN(args: any, key: string): Promise<{ provider:
   const urls: string[] = args?.urls
   if (!Array.isArray(urls) || urls.length === 0) throw new Error("tavily scrape: urls[] required")
   const body = pick(args, { urls: asIs, extract_depth: asStr })
+  if (args?.depth === "basic" || args?.depth === "advanced") body.extract_depth = args.depth
   const data = await tavily("/extract", body, key)
   const results: ScrapeResult[] = (data?.results ?? []).map((r: any) => ({
     url: r?.url ?? "",
@@ -337,7 +535,9 @@ export async function exaSearchN(args: any, key: string): Promise<{ provider: st
   if (Array.isArray(inc) && inc.length) body.includeDomains = inc
   if (Array.isArray(exc) && exc.length) body.excludeDomains = exc
   const days = recencyToDays(args?.recency)
-  if (days) body.startPublishedDate = daysAgoISO(days)
+  if (args?.date_from) body.startPublishedDate = String(args.date_from)
+  else if (days) body.startPublishedDate = daysAgoISO(days)
+  if (args?.date_to) body.endPublishedDate = String(args.date_to)
   const data = await exa("/search", body, key)
   const results: SearchResult[] = (data?.results ?? []).map((r: any) => ({
     title: r?.title ?? "",

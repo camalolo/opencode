@@ -16,17 +16,47 @@ The first hop is our llm-proxy (`/api/search`, `/api/scrape` — TinyFish →
 Tavily → Exa failover, ranking, filters, circuit breaker). Local providers
 stay as fallbacks if the proxy is unreachable or fails. The response JSON
 reports the chain step that served the request in `provider` (`llmproxy`
-when the proxy served it; the proxy's own winner is visible in its admin/logs).
+when the proxy served it); the proxy's own upstream winner is passed through
+as `upstream` (search) / `served_by` per result (scrape).
 
 ## Tools
 
 | Tool | Args | Behavior |
 |---|---|---|
-| `websearch_search` | `query` (req), `max_results` (default 5), `recency` (day/week/month/year), `include_domains[]`, `exclude_domains[]`, `provider` (force) | Normalized `{provider, results:[{title,url,snippet}]}` |
-| `websearch_scrape` | `urls` (1-10, req), `provider` (force) | Normalized `{provider, results:[{url,title?,content}]}`; content capped at 60k chars/URL |
+| `search` | `query` (req), `max_results` (default 5), `recency`, `date_from`, `date_to`, `date_strict`, `snippet_length`, `detail`, `language`, `location`, `include_domains[]`, `exclude_domains[]`, `provider` (force) | Normalized `{provider, upstream?, results:[{title,url,snippet}], count, limit?, empty_reason?, stats?, filters?}` — the llm-proxy's filter/fairness reporting (applied, applied_by, truncation notes, date_mode) is passed through verbatim |
+| `scrape` | `urls` (1-10, req), `format` (`json`/`text`/`screenshot`/`image`), `depth` (`auto`/`basic`/`advanced`), `only_main_content` (default true), `screenshot` (`viewport`/`full`), `full_page`, `provider` (force) | Normalized `{provider, results:[{url,title?,content,published?,extraction?,chars?,served_by?,screenshot?,screenshot_full_page?,image?}]}`; content capped at 60k chars/URL |
 
 `provider` forces one backend (clean error if its key is missing) — otherwise
 the fallback chain runs: missing key → skip; any error → next provider.
+
+### Rich llm-proxy parameters
+
+The llm-proxy hop forwards the full `/api/search` and `/api/scrape` surface:
+
+- **search**: `date_from`/`date_to` (explicit YYYY-MM-DD range, wins over
+  `recency`), `date_strict` (local enforcement, drops undated results),
+  `snippet_length` (120–2000), `detail` (`short|medium|long|full`),
+  `language`, `location` (proxy defaults: `fr` / `FR`).
+- **scrape**: `format` (`text` returns plain text; `screenshot`/`image`
+  returns an MCP image content block), `depth` (`auto` climbs basic →
+  advanced on empty content; `basic`/`advanced` pin Tavily's extraction
+  depth), `only_main_content=false` (raw provider body), `screenshot` /
+  `full_page` (returns the screenshot URL in `screenshot`; data-URI
+  screenshots from PageSpeed Insights become MCP image content blocks
+  instead of base64 in the JSON text). On the proxy's 422 `no_main_content`
+  the client retries once with `onlyMainContent=false` automatically.
+
+Requested filters are **hard requirements**, mirroring the proxy's 422 rule:
+a provider that cannot honor a filter kind (e.g. `date_strict` outside
+llmproxy, screenshots outside llmproxy) is skipped, and when no configured
+provider can honor the request the call fails explicitly instead of
+returning unfiltered results. Capabilities: `sites` (all), `exclude_sites`
+(not tinyfish), relative `recency` (all), explicit `date_from`/`date_to`
+(llmproxy, exa), `date_strict`/`snippet_length`/`detail`/`language`/
+`location` (llmproxy only), screenshots (llmproxy only). Non-llmproxy
+mapping: exa gets `date_from`/`date_to` (`startPublishedDate`/
+`endPublishedDate`), tavily gets `recency` → `time_range` and `depth` →
+`extract_depth`.
 
 ## Keys and proxy config
 
@@ -59,8 +89,7 @@ Missing keys don't disable the tools — the keyless fallbacks
 order, e.g. to disable the proxy or a provider host-wide.
 
 `LLM_PROXY_URL`, `LLM_PROXY_API_KEY`, and `SEARCH_MCP_CHAIN` are the only
-knobs; the proxy hop also passes `sites`, `exclude_sites`, and `date`
-(recency) through to `/api/search`.
+knobs.
 
 ## Run
 

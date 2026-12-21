@@ -6,8 +6,9 @@
 // A provider is skipped if its key is missing; a provider that errors
 // (quota, auth, timeout, empty) is logged to stderr and the next one runs.
 // SEARCH_MCP_CHAIN env (comma-separated) overrides the provider order.
-import { loadKeys, llmProxyConfigured } from "./providers.ts"
 import {
+  loadKeys,
+  llmProxyConfigured,
   llmproxySearchN,
   llmproxyScrapeN,
   tavilySearchN,
@@ -18,6 +19,10 @@ import {
   tinyfishScrapeN,
   ddgSearchN,
   directScrapeN,
+  requestedSearchFilters,
+  searchSupports,
+  scrapeScreenshotRequested,
+  scrapeSupports,
 } from "./providers.ts"
 
 const KEYS = loadKeys()
@@ -38,7 +43,7 @@ const SEARCH_CHAIN = chainFromEnv()
 
 type SearchArgs = Record<string, any>
 type ScrapeArgs = { urls?: string[] } & Record<string, any>
-type Normalized = { provider: string; results: any[] }
+type Normalized = { provider: string; results: any[]; count?: number; [key: string]: any }
 
 type SearchProvider = { name: string; key?: string | null; run: (args: SearchArgs, key: string) => Promise<Normalized> }
 type ScrapeProvider = { name: string; key?: string | null; run: (args: ScrapeArgs, key: string) => Promise<Normalized> }
@@ -70,7 +75,8 @@ async function runChain(providers: { name: string; key?: string | null; run: any
       continue
     }
     try {
-      return await p.run(args, p.key!)
+      const result = await p.run(args, p.key!)
+      return result.count != null ? result : { ...result, count: result.results.length }
     } catch (e: any) {
       const msg = `${p.name}: ${String(e?.message ?? e)}`
       errors.push(msg)
@@ -80,16 +86,33 @@ async function runChain(providers: { name: string; key?: string | null; run: any
   throw new Error(`all providers failed:\n  - ${errors.join("\n  - ")}`)
 }
 
+// Requested filters are a hard requirement: only providers that can honor them
+// may serve (no silent unfiltered fallback), mirroring the proxy's 422 rule.
 export async function websearchSearch(args: SearchArgs): Promise<Normalized> {
   const enabled = SEARCH_PROVIDERS.filter((p) => SEARCH_CHAIN.includes(p.name))
-  return runChain(enabled.length > 0 ? enabled : SEARCH_PROVIDERS, args)
+  const candidates = enabled.length > 0 ? enabled : SEARCH_PROVIDERS
+  const capable = candidates.filter((p) => searchSupports(p.name, args))
+  if (capable.length === 0) {
+    throw new Error(
+      `no configured search provider can honor the requested filter(s): ${requestedSearchFilters(args).join(", ")}`,
+    )
+  }
+  return runChain(capable, args)
 }
 
 export async function websearchScrape(args: ScrapeArgs): Promise<Normalized> {
   const enabled = SCRAPE_PROVIDERS.filter(
     (p) => SEARCH_CHAIN.includes(p.name) || p.name === "direct",
   )
-  return runChain(enabled.length > 0 ? enabled : SCRAPE_PROVIDERS, args)
+  const candidates = enabled.length > 0 ? enabled : SCRAPE_PROVIDERS
+  const capable = candidates.filter((p) => scrapeSupports(p.name, args))
+  if (capable.length === 0) {
+    if (scrapeScreenshotRequested(args)) {
+      throw new Error("no configured scrape provider can take screenshots — llmproxy is the only screenshot-capable provider")
+    }
+    throw new Error("no configured scrape provider can honor the request")
+  }
+  return runChain(capable, args)
 }
 
 export function chainStatus() {
