@@ -224,7 +224,7 @@ export const SessionSleepTable = sqliteTable(
     // MAX_BROKEN_CHECKS the trigger disarms itself and reports.
     consecutive_failures: integer().notNull().default(0),
     last_output: text(),
-    status: text().notNull().$type<"pending" | "fired" | "timed_out" | "failed" | "cancelled">(),
+    status: text().notNull().$type<"pending" | "fired" | "timed_out" | "failed" | "cancelled" | "refused">(),
     // Set when the trigger transitions out of `pending`; the wake message is
     // admitted under this ID so redelivery after a crash stays idempotent.
     message_id: text().$type<MessageID>(),

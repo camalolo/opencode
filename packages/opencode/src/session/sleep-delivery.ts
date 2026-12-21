@@ -8,7 +8,9 @@ import { SessionStore } from "@opencode-ai/core/session/store"
 import { SessionSleep, MAX_BROKEN_CHECKS, MAX_DELIVER_ATTEMPTS as MAX_WAKE_ATTEMPTS } from "@opencode-ai/core/session/sleep"
 import { SupervisedLoop } from "@/effect/supervised"
 import { InstanceStore } from "@/project/instance-store"
+import { Config } from "@/config/config"
 import { SleepCheck } from "@/tool/sleep-check"
+import { sleepLimits } from "./sleep-scheduler"
 import { SessionPrompt } from "./prompt"
 import { SessionStatus } from "./status"
 
@@ -20,7 +22,15 @@ const MAX_WAKE_OUTPUT_CHARS = 4 * 1024
 const tail = (output: string) =>
   output.length <= MAX_WAKE_OUTPUT_CHARS ? output : `…${output.slice(-MAX_WAKE_OUTPUT_CHARS)}`
 
-export const wakeText = (row: SessionSleep.Trigger, output: string) => {
+export interface WakeProgress {
+  readonly consecutiveTimeouts: number
+  readonly timeoutLimit: number
+}
+
+export const wakeText = (row: SessionSleep.Trigger, output: string, progress?: Partial<WakeProgress>) => {
+  const consecutiveTimeouts = progress?.consecutiveTimeouts ?? (row.status === "timed_out" ? 1 : 0)
+  const timeoutLimit = progress?.timeoutLimit ?? 3
+  const timeoutCap = row.status === "timed_out" && row.loopForever && consecutiveTimeouts >= timeoutLimit
   const state = SessionSleep.isStateTrigger(row)
   // Typed or state rows carry a describable check; legacy condition rows keep
   // their original wake shape.
@@ -35,9 +45,11 @@ export const wakeText = (row: SessionSleep.Trigger, output: string) => {
       : "loop_forever: this watcher re-arms itself automatically when your turn ends — nothing to do. Call sleep_cancel to stop the loop."
     : undefined
   // On a timeout the loop IS the continuation: no manual re-arm guidance.
-  const timedOutGuidance = row.loopForever
-    ? "The trigger timed out, but the loop continues: this watcher re-arms itself automatically when your turn ends. Call sleep_cancel to stop the loop."
-    : "The trigger is disarmed. Re-arm it, adjust the condition, or move on."
+  const timedOutGuidance = timeoutCap
+    ? `The loop stopped after ${consecutiveTimeouts} consecutive timeouts — condition may be unreachable; change the approach or re-arm deliberately.`
+    : row.loopForever
+      ? "The trigger timed out, but the loop continues: this watcher re-arms itself automatically when your turn ends. Call sleep_cancel to stop the loop."
+      : "The trigger is disarmed. Re-arm it, adjust the condition, or move on."
   if (row.status === "fired")
     return [
       `⏰ Sleep trigger fired: ${row.description}`,
@@ -48,6 +60,7 @@ export const wakeText = (row: SessionSleep.Trigger, output: string) => {
         : "The condition check you armed with the sleep_until tool exited 0.") + detail,
       "",
       "The trigger is disarmed. Continue working on this now.",
+      "The marker is a routing signal, not proof — re-read the underlying evidence.",
       loop,
     ]
       .filter(Boolean)
@@ -61,6 +74,7 @@ export const wakeText = (row: SessionSleep.Trigger, output: string) => {
         ? "The predicate never judged the state document met within the timeout. Last check output shows how far the state got."
         : "The condition never became true within the timeout.") + detail,
       "",
+      `Watcher progress: consecutive timeouts: ${consecutiveTimeouts} (limit ${timeoutLimit}).`,
       timedOutGuidance,
     ]
       .filter(Boolean)
@@ -104,6 +118,7 @@ const layer = Layer.effect(
     const instances = yield* InstanceStore.Service
     const prompt = yield* SessionPrompt.Service
     const status = yield* SessionStatus.Service
+    const config = yield* Config.Service
 
     const deliver = Effect.fn("SessionSleepDelivery.deliver")(function* (row: SessionSleep.Trigger) {
       // A staged revert pauses deliveries; skip without claiming an attempt so
@@ -116,7 +131,18 @@ const layer = Layer.effect(
         yield* SessionSleep.confirmDelivery(db, row.id)
         return
       }
-      const text = wakeText(row, row.lastOutput ?? "")
+      const limits = yield* sleepLimits(config)
+      const progress = yield* SessionSleep.watchProgress(db, row)
+      if (
+        row.status === "timed_out" &&
+        row.loopForever &&
+        progress.consecutiveTimeouts >= limits.maxConsecutiveFailures
+      )
+        yield* SessionSleep.stopLoop(db, row.sessionID)
+      const text = wakeText(row, row.lastOutput ?? "", {
+        consecutiveTimeouts: progress.consecutiveTimeouts,
+        timeoutLimit: limits.maxConsecutiveFailures,
+      })
       const outcome = yield* instances
         .provide(
           { directory: session.location.directory },
@@ -206,5 +232,5 @@ export { layer }
 export const node = makeGlobalNode({
   service: Service,
   layer,
-  deps: [DatabaseNode.node, SessionStore.node, InstanceStore.node, SessionPrompt.node, SessionStatus.node],
+  deps: [DatabaseNode.node, SessionStore.node, InstanceStore.node, SessionPrompt.node, SessionStatus.node, Config.node],
 })

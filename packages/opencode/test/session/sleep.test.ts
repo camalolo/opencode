@@ -19,6 +19,7 @@ import type * as Tool from "@/tool/tool"
 import { InstanceBootstrap } from "@/project/bootstrap"
 import { InstanceStore } from "@/project/instance-store"
 import { TestInstance } from "../fixture/fixture"
+import { TestConfig } from "../fixture/config"
 import { MessageID, SessionID } from "@/session/schema"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionSleepDelivery, wakeText } from "@/session/sleep-delivery"
@@ -396,7 +397,7 @@ const finishLoopTrigger = (
   db: Database.Interface["db"],
   sessionID: string,
   overrides: Partial<Parameters<SessionSleepScheduler.Interface["arm"]>[0]> = {},
-  status: Exclude<SessionSleep.Status, "pending" | "cancelled"> = "fired",
+  status: Exclude<SessionSleep.Status, "pending" | "cancelled" | "refused"> = "fired",
   delivered = true,
 ) =>
   Effect.gen(function* () {
@@ -536,9 +537,10 @@ schedulerIt.effect(
       yield* finishLoopTrigger(db, "ses_loop_budget", loopCheck, "timed_out")
 
       // An eternal watch times out every cycle — that is its heartbeat, not a
-      // failure: consecutive timeouts of the same check must keep re-arming.
+      // failure: consecutive timeouts of the same check keep re-arming while
+      // below the cap (a high limit proves the chain survives many cycles).
       for (let i = 0; i < 3; i++) {
-        yield* SessionSleepScheduler.settleIdle(scheduler, status, sessionID, { maxConsecutiveFailures: 3 })
+        yield* SessionSleepScheduler.settleIdle(scheduler, status, sessionID, { maxConsecutiveFailures: 10 })
         const rearmed = yield* scheduler.get(sessionID)
         expect(rearmed?.status).toBe("pending")
         expect(rearmed?.loopForever).toBe(true)
@@ -548,15 +550,54 @@ schedulerIt.effect(
       }
 
       // A broken check is a defect in the watcher itself: the breaker walks up
-      // over consecutive failed cycles and stops the loop on the third.
+      // over consecutive failed cycles and stops the loop.
       for (let i = 0; i < 3; i++) {
         const current = yield* scheduler.get(sessionID)
         yield* SessionSleep.finish(db, current!.id, "failed", SessionSleep.wakeMessageID(current!))
         yield* SessionSleep.confirmDelivery(db, current!.id)
-        yield* SessionSleepScheduler.settleIdle(scheduler, status, sessionID, { maxConsecutiveFailures: 3 })
+        yield* SessionSleepScheduler.settleIdle(scheduler, status, sessionID, { maxConsecutiveFailures: 10 })
       }
       expect((yield* scheduler.get(sessionID))?.status).toBe("failed")
       expect(status.recorded.at(-1)?.status.type).toBe("idle")
+    }),
+  30_000,
+)
+
+schedulerIt.effect(
+  "consecutive timeouts reach the cap and stop the loop",
+  () =>
+    Effect.gen(function* () {
+      const sessionID = SessionID.make("ses_loop_timeout_cap")
+      const db = (yield* Database.Service).db
+      yield* insertSession(db, "ses_loop_timeout_cap")
+      const scheduler = yield* SessionSleepScheduler.Service
+      const status = settleStatus()
+      yield* finishLoopTrigger(db, "ses_loop_timeout_cap", loopCheck, "timed_out")
+
+      // First timeout (count 1) → re-arms.
+      yield* SessionSleepScheduler.settleIdle(scheduler, status, sessionID, { maxConsecutiveFailures: 3 })
+      const first = yield* scheduler.get(sessionID)
+      expect(first?.status).toBe("pending")
+      expect(first?.loopForever).toBe(true)
+      yield* SessionSleep.finish(db, first!.id, "timed_out", SessionSleep.wakeMessageID(first!))
+      yield* SessionSleep.confirmDelivery(db, first!.id)
+
+      // Second consecutive timeout (count 2) → still re-arms.
+      yield* SessionSleepScheduler.settleIdle(scheduler, status, sessionID, { maxConsecutiveFailures: 3 })
+      const second = yield* scheduler.get(sessionID)
+      expect(second?.status).toBe("pending")
+      yield* SessionSleep.finish(db, second!.id, "timed_out", SessionSleep.wakeMessageID(second!))
+      yield* SessionSleep.confirmDelivery(db, second!.id)
+
+      // Third consecutive timeout (count 3) → cap reached: the loop stops,
+      // loop_forever is cleared, and the session settles idle.
+      yield* SessionSleepScheduler.settleIdle(scheduler, status, sessionID, { maxConsecutiveFailures: 3 })
+      const stopped = yield* scheduler.get(sessionID)
+      expect(stopped?.status).toBe("timed_out")
+      expect(stopped?.loopForever).toBe(false)
+      expect(status.recorded.at(-1)?.status.type).toBe("idle")
+      const progress = yield* SessionSleep.watchProgress(db, stopped!)
+      expect(progress.consecutiveTimeouts).toBe(3)
     }),
   30_000,
 )
@@ -649,7 +690,8 @@ const makeDelivery = () => {
       }),
   })
 
-  const layer = LayerNode.compile(LayerNode.group([SessionSleepDelivery.node, Database.node]), [
+  const layer = LayerNode.compile(LayerNode.group([SessionSleepDelivery.node, Database.node, Config.node]), [
+    [Config.node, TestConfig.layer()],
     [InstanceStore.node, instances],
     [SessionPrompt.node, prompt],
     [SessionStatus.node, status],
@@ -788,9 +830,11 @@ test("wake text covers fired, timed out, and failed outcomes", () => {
   const fired = wakeText(row("fired", "hello world"), "hello world")
   expect(fired).toContain("Sleep trigger fired: forum reply appears")
   expect(fired).toContain("hello world")
+  expect(fired).toContain("The marker is a routing signal, not proof — re-read the underlying evidence.")
 
   const timedOut = wakeText(row("timed_out"), "")
   expect(timedOut).toContain("timed out")
+  expect(timedOut).toContain("consecutive timeouts: 1")
 
   const failed = wakeText(row("failed"), "boom")
   expect(failed).toContain("disarmed itself")
@@ -847,6 +891,16 @@ test("wake text announces the loop_forever auto re-arm and how to stop it", () =
   const plainTimeout = wakeText(row("timed_out", ""), "")
   expect(plainTimeout).toContain("Re-arm it, adjust the condition")
   expect(plainTimeout).not.toContain("loop_forever")
+})
+
+test("wake text announces the consecutive-timeout stop once the cap is reached", () => {
+  const capped = wakeText(row("timed_out", "", { loopForever: true }), "", {
+    consecutiveTimeouts: 3,
+    timeoutLimit: 3,
+  })
+  expect(capped).toContain("consecutive timeouts: 3")
+  expect(capped).toContain("The loop stopped after 3 consecutive timeouts — condition may be unreachable")
+  expect(capped).not.toContain("the loop continues")
 })
 
 // ---------------------------------------------------------------------------
@@ -967,9 +1021,16 @@ toolIt.instance(
         },
         ctx,
       )
-      expect(met.output).toContain("already satisfies the predicate")
+      expect(met.output).toContain("Predicate already true at arm time — not armed")
+      expect(met.output).toContain("Check: custom check: echo state-a")
+      expect(met.output).toContain("Check command: echo state-a | exit 0")
       expect(asks).toHaveLength(1)
       expect(yield* scheduler.get(sessionID)).toBeUndefined()
+      // The refusal is persisted as an audit-only row: get skips it, history shows it.
+      const refusedRows = yield* SessionSleep.history(db, sessionID)
+      expect(refusedRows[0]?.status).toBe("refused")
+      expect(refusedRows[0]?.lastOutput).toContain("Predicate already true at arm time")
+      expect((yield* SessionSleep.get(db, sessionID))).toBeUndefined()
 
       // Live state unmet plus a met_example the predicate accepts: arms a
       // pending trigger.
@@ -1000,6 +1061,8 @@ toolIt.instance(
       expect(peek.output).toContain("second wait")
       expect(peek.output).toContain("21/27 images")
       expect(peek.output).toContain("Check: custom check:")
+      expect(peek.output).toContain("Consecutive timeouts: 0")
+      expect(peek.output).toContain("Total watch time:")
       const peekEmpty = yield* statusDef.execute({}, { ...ctx, sessionID: SessionID.make("ses_tool_none") })
       expect(peekEmpty.output).toContain("No sleep trigger")
 
@@ -1570,7 +1633,7 @@ toolIt.instance(
         },
         ctx,
       )
-      expect(met.output).toContain("already satisfies the predicate")
+      expect(met.output).toContain("Predicate already true at arm time — not armed")
       expect(yield* scheduler.get(sessionID)).toBeUndefined()
     }),
   30_000,
@@ -1598,7 +1661,7 @@ toolIt.instance(
       )
       // A missing file reads as quiet: the live probe reports "already met"
       // instead of arming a trigger on a typo'd path.
-      expect(armed.output).toContain("already satisfies the predicate")
+      expect(armed.output).toContain("Predicate already true at arm time — not armed")
 
       const log = path.join((yield* TestInstance).directory, "activity.log")
       yield* Effect.promise(() => Bun.write(log, "activity\n"))
@@ -1974,6 +2037,107 @@ toolIt.instance(
       expect(toolDieMessage(refused)).toContain("refused to arm")
       expect(toolDieMessage(refused)).toContain("observe is broken")
       expect(yield* scheduler.get(sessionID)).toBeUndefined()
+    }),
+  30_000,
+)
+
+toolIt.instance(
+  "sleep_until warns about tautological marker commands on armed and not-armed responses",
+  () =>
+    Effect.gen(function* () {
+      yield* TestInstance
+      const sessionID = SessionID.make("ses_tool_tautology")
+      const db = (yield* Database.Service).db
+      yield* insertSession(db, sessionID)
+      const scheduler = yield* SessionSleepScheduler.Service
+      const ctx = typedCtx(sessionID)
+      const until = yield* SleepUntilTool
+      const untilDef = yield* until.init()
+
+      // Not armed: the pipeline emits the marker unconditionally.
+      const met = yield* untilDef.execute(
+        {
+          check: {
+            type: "output_marker",
+            command: "echo running | head -1 && echo deploy complete",
+            marker: "deploy complete",
+          },
+          description: "done already",
+        },
+        ctx,
+      )
+      expect(met.metadata).toMatchObject({ trigger_status: "not_armed" })
+      expect(met.output).toContain("WARNING:")
+      expect(met.output).toContain("grep -q … && echo MARKER")
+      expect(yield* scheduler.get(sessionID)).toBeUndefined()
+
+      // Armed: the marker is absent at arm time, yet the command is still flagged.
+      const armed = yield* untilDef.execute(
+        {
+          check: {
+            type: "output_marker",
+            command: "echo running | head -1 && echo still-there",
+            marker: "deploy complete",
+          },
+          description: "wait for deploy",
+        },
+        ctx,
+      )
+      expect(armed.output).toContain("Sleep armed")
+      expect(armed.output).toContain("WARNING:")
+      expect((yield* scheduler.get(sessionID))?.status).toBe("pending")
+    }),
+  30_000,
+)
+
+toolIt.instance(
+  "sleep_until refusal audit rows never shadow or cancel an armed trigger, and status reports progress",
+  () =>
+    Effect.gen(function* () {
+      yield* TestInstance
+      const sessionID = SessionID.make("ses_tool_refusal_audit")
+      const db = (yield* Database.Service).db
+      yield* insertSession(db, sessionID)
+      const scheduler = yield* SessionSleepScheduler.Service
+      const ctx = typedCtx(sessionID)
+      const until = yield* SleepUntilTool
+      const untilDef = yield* until.init()
+
+      const armed = yield* untilDef.execute(
+        {
+          check: { type: "port_open", host: "127.0.0.1", port: 1 },
+          description: "listener starts",
+          loop_forever: true,
+        },
+        ctx,
+      )
+      expect(armed.output).toContain("Sleep armed")
+      const pending = yield* scheduler.get(sessionID)
+
+      const refused = yield* untilDef
+        .execute({ check: { type: "process_exited", pattern: "-bad" }, description: "bad pattern" }, ctx)
+        .pipe(Effect.exit)
+      expect(toolDieMessage(refused)).toContain("refused to arm")
+
+      const latest = yield* scheduler.get(sessionID)
+      expect(latest?.id).toBe(pending?.id)
+      expect(latest?.status).toBe("pending")
+      const history = yield* SessionSleep.history(db, sessionID)
+      expect(history[0]?.status).toBe("refused")
+      expect(history[0]?.lastOutput).toContain("pattern must start with a letter or digit")
+      expect(history.map((row) => row.id)).toContain(pending!.id)
+
+      // Timeout cycle, then the loop re-arms: status reports the derived progress.
+      yield* SessionSleep.finish(db, pending!.id, "timed_out", SessionSleep.wakeMessageID(pending!))
+      yield* SessionSleep.confirmDelivery(db, pending!.id)
+      const rearmed = yield* scheduler.rearmLoop({ sessionID, maxConsecutiveFailures: 3 })
+      expect(rearmed?.status).toBe("pending")
+
+      const statusTool = yield* SleepStatusTool
+      const statusDef = yield* statusTool.init()
+      const peek = yield* statusDef.execute({}, ctx)
+      expect(peek.output).toContain("Consecutive timeouts: 1")
+      expect(peek.output).toContain("Total watch time:")
     }),
   30_000,
 )

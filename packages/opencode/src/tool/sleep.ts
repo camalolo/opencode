@@ -28,7 +28,7 @@ export const SleepUntilParameters = Schema.Struct({
   }),
   loop_forever: Schema.Boolean.pipe(Schema.optional).annotate({
     description:
-      "Keep the loop alive: when a turn ends without a new sleep_until armed, this exact watcher re-arms automatically (after a fired or timed-out wake; a failed trigger is never re-armed). The wake announces the auto re-arm each cycle — stop the loop with sleep_cancel, or by arming a new sleep_until without loop_forever.",
+      "Keep the loop alive: when a turn ends without a new sleep_until armed, this exact watcher re-arms automatically (after a fired or timed-out wake; a failed trigger is never re-armed). The auto re-arm stops after sleep.max_consecutive_timeouts consecutive timeouts (default 3). The wake announces the auto re-arm each cycle — stop the loop with sleep_cancel, or by arming a new sleep_until without loop_forever.",
   }),
 })
 
@@ -142,6 +142,39 @@ export const conditionClock = (predicate: string): string | undefined => {
 }
 
 /**
+ * Soft lint for marker checks that always fire: a pipeline ending in
+ * head/tail/cat/wc/sort/uniq/true exits 0 even on empty input, so
+ * `… | head -1 && echo MARKER` emits the marker unconditionally. Warning only
+ * — the arm-time live probe still makes the decision.
+ */
+const PIPELINE_ALWAYS_ZERO = /\|\s*(?:head|tail|cat|wc|sort|uniq|true)\b[^;&|\n]*&&\s*echo\b/
+
+export const tautologyWarning = (text: string): string | undefined => {
+  if (!PIPELINE_ALWAYS_ZERO.test(text)) return undefined
+  return [
+    "WARNING: this check looks tautological — a pipeline ending in head/tail/cat/wc/sort/uniq/true exits 0 even on empty input,",
+    "so `… | head -1 && echo MARKER` emits the marker unconditionally and always fires.",
+    "Guard the echo with the condition itself instead, e.g. grep -q … && echo MARKER.",
+  ].join(" ")
+}
+
+const tautologyOf = (check: SleepCheck.Check): string | undefined => {
+  if (check.type === "output_marker") return tautologyWarning(check.command)
+  if (check.type === "custom") return tautologyWarning(check.observe) ?? tautologyWarning(check.predicate)
+  return undefined
+}
+
+const humanDuration = (ms: number) => {
+  const total = Math.max(0, Math.round(ms / 1000))
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const seconds = total % 60
+  if (hours > 0) return `${hours}h ${minutes}m ${seconds}s`
+  if (minutes > 0) return `${minutes}m ${seconds}s`
+  return `${seconds}s`
+}
+
+/**
  * Recognizes a refused custom check that a typed variant expresses directly,
  * so the retry points at the structured form instead of another round of
  * shell authoring. Order matters: the more specific shapes first.
@@ -189,13 +222,44 @@ export const SleepUntilTool = Tool.define<
           limits.minIntervalSeconds,
         )
         const timeoutMinutes = Math.min(params.timeout_minutes ?? limits.timeoutMinutes, limits.maxTimeoutMinutes)
+        const instance = yield* InstanceState.context
+        const cwd = instance.worktree ?? instance.directory
 
         const compiled = SleepCheck.compileCheck(params.check)
-        if (!compiled.ok)
-          return yield* Effect.fail(new Error(`sleep_until refused to arm: ${compiled.reason}.`))
+        const triple = compiled.ok ? compiled.compiled : undefined
+        const refuse = (reason: string) =>
+          SessionSleep.recordRefusal(db, {
+            id: SessionSleep.ID.ascending(),
+            sessionID: ctx.sessionID,
+            ...(triple === undefined
+              ? {}
+              : { observe: triple.observe, predicate: triple.predicate, metExample: triple.met_example }),
+            variant: JSON.stringify(params.check),
+            description: params.description,
+            intervalMs: intervalSeconds * 1000,
+            checkTimeoutMs: limits.checkTimeoutMs,
+            deadline: Date.now() + timeoutMinutes * 60 * 1000,
+            cwd,
+            loopForever: params.loop_forever === true,
+            reason,
+          })
+        const failRefusal = (message: string) =>
+          Effect.gen(function* () {
+            yield* refuse(message)
+            return yield* Effect.fail(new Error(message))
+          })
+
+        if (!compiled.ok) return yield* failRefusal(`sleep_until refused to arm: ${compiled.reason}.`)
         const { observe, predicate, met_example, human } = compiled.compiled
         const suggestion = params.check.type === "custom" ? suggestCheck(observe, predicate) : undefined
         const hint = suggestion ? ` A typed check may fit instead: ${suggestion}.` : ""
+        const tautology = tautologyOf(params.check)
+        if (tautology)
+          yield* Effect.logWarning("sleep check looks tautological", {
+            "session.id": ctx.sessionID,
+            check: params.check.type,
+            check_text: `${observe} | ${predicate}`,
+          })
 
         for (const [name, text] of [
           ["observe", observe],
@@ -203,13 +267,11 @@ export const SleepUntilTool = Tool.define<
         ] as const) {
           const selfMatch = conditionSelfMatch(text)
           if (selfMatch)
-            return yield* Effect.fail(
-              new Error(
-                [
-                  `sleep_until refused to arm: the ${name} can never become true —`,
-                  selfMatch,
-                ].join(" "),
-              ),
+            return yield* failRefusal(
+              [
+                `sleep_until refused to arm: the ${name} can never become true —`,
+                selfMatch,
+              ].join(" "),
             )
         }
 
@@ -219,16 +281,14 @@ export const SleepUntilTool = Tool.define<
         if (params.check.type === "custom" && params.allow_clock_predicate !== true) {
           const clock = conditionClock(predicate)
           if (clock)
-            return yield* Effect.fail(
-              new Error(
-                [
-                  `sleep_until refused to arm: the predicate contains ${clock}.`,
-                  "Time-window predicates silently expire — once the window passes, the check stays not-met forever while looking healthy.",
-                  "Rewrite the predicate as a state comparison over the state document (what is true when done that is false now?),",
-                  "or pass allow_clock_predicate: true if the clock arithmetic is genuinely the wait (e.g. file mtime age).",
-                  hint,
-                ].join(" "),
-              ),
+            return yield* failRefusal(
+              [
+                `sleep_until refused to arm: the predicate contains ${clock}.`,
+                "Time-window predicates silently expire — once the window passes, the check stays not-met forever while looking healthy.",
+                "Rewrite the predicate as a state comparison over the state document (what is true when done that is false now?),",
+                "or pass allow_clock_predicate: true if the clock arithmetic is genuinely the wait (e.g. file mtime age).",
+                hint,
+              ].join(" "),
             )
         }
 
@@ -236,22 +296,21 @@ export const SleepUntilTool = Tool.define<
         // turn on every timeout. Count terminal failures of THIS check only —
         // failures of different waits are iteration, not a loop, and must not
         // lock the session out. The compiled triple is a pure function of the
-        // check, so equal triples mean the same wait.
+        // check, so equal triples mean the same wait. Refused audit rows are skipped.
         const recent = yield* SessionSleep.history(db, ctx.sessionID)
         let repeatedFailures = 0
         for (const row of recent) {
+          if (row.status === "refused") continue
           if (row.status !== "timed_out" && row.status !== "failed") break
           if (row.observe === observe && row.predicate === predicate) repeatedFailures += 1
         }
         if (repeatedFailures >= limits.maxConsecutiveTimeouts)
-          return yield* Effect.fail(
-            new Error(
-              [
-                `sleep_until refused to arm: this exact wait (same observe and predicate) already timed out or broke ${repeatedFailures} times without ever firing.`,
-                "This is a cost guard — re-arming the same never-firing check burns a billed turn on every timeout.",
-                "Do not re-arm this wait again. Either change the approach (different observe/predicate, or a different mechanism entirely), or tell the user the wait is not converging, summarize what was observed, and let them decide (they can raise sleep.max_consecutive_timeouts in config if the watch is legitimate).",
-              ].join(" "),
-            ),
+          return yield* failRefusal(
+            [
+              `sleep_until refused to arm: this exact wait (same observe and predicate) already timed out or broke ${repeatedFailures} times without ever firing.`,
+              "This is a cost guard — re-arming the same never-firing check burns a billed turn on every timeout.",
+              "Do not re-arm this wait again. Either change the approach (different observe/predicate, or a different mechanism entirely), or tell the user the wait is not converging, summarize what was observed, and let them decide (they can raise sleep.max_consecutive_timeouts in config if the watch is legitimate).",
+            ].join(" "),
           )
 
         yield* ctx.ask({
@@ -260,9 +319,6 @@ export const SleepUntilTool = Tool.define<
           always: [observe, predicate],
           metadata: { description: params.description, command: `${observe} | ${predicate}`, check: human },
         })
-
-        const instance = yield* InstanceState.context
-        const cwd = instance.worktree ?? instance.directory
 
         // The proof gate. Three probes, each a mechanical verdict:
         //   1. observe runs and prints a state document;
@@ -288,27 +344,31 @@ export const SleepUntilTool = Tool.define<
         const observed = yield* scheduler.observeCheck(probeOptions)
         const observeFailure = SessionSleepScheduler.observeProblem(observed)
         if (observeFailure)
-          return yield* Effect.fail(
-            new Error(
-              [
-                `sleep_until refused to arm: the observe is broken — ${observeFailure}.`,
-                "The observe must print the current state to stdout (its exit code is ignored).",
-                hint || undefined,
-                tail2k(observed.output) !== undefined ? `Observe output:\n${tail2k(observed.output)}` : undefined,
-              ]
-                .filter(Boolean)
-                .join("\n\n"),
-            ),
+          return yield* failRefusal(
+            [
+              `sleep_until refused to arm: the observe is broken — ${observeFailure}.`,
+              "The observe must print the current state to stdout (its exit code is ignored).",
+              hint || undefined,
+              tail2k(observed.output) !== undefined ? `Observe output:\n${tail2k(observed.output)}` : undefined,
+            ]
+              .filter(Boolean)
+              .join("\n\n"),
           )
 
         const live = yield* scheduler.judgeCheck({ ...probeOptions, state: observed.output })
         const liveVerdict = SessionSleepScheduler.classifyCheck(live)
 
-        if (liveVerdict.kind === "met")
+        if (liveVerdict.kind === "met") {
+          const message =
+            "Predicate already true at arm time — not armed. Either the event already happened, or the check emits the marker unconditionally (tautology). Verify the underlying evidence before concluding."
+          yield* refuse(`${message} Check: ${human} — ${observe} | ${predicate}`)
           return {
             title: "condition already met",
             output: [
-              "The state already satisfies the predicate (exit 0). No sleep armed — there is nothing to wait for.",
+              message,
+              `Check: ${human}`,
+              `Check command: ${observe} | ${predicate}`,
+              tautology,
               tail2k(observed.output) !== undefined ? `State:\n${tail2k(observed.output)}` : undefined,
               tail2k(live.output) !== undefined ? `Predicate:\n${tail2k(live.output)}` : undefined,
             ]
@@ -316,33 +376,30 @@ export const SleepUntilTool = Tool.define<
               .join("\n\n"),
             metadata: { trigger_status: "not_armed" },
           }
+        }
 
         if (liveVerdict.kind === "broken")
-          return yield* Effect.fail(
-            new Error(
-              [
-                `sleep_until refused to arm: the predicate is broken on the live state — ${liveVerdict.reason}.`,
-                "Nothing was armed. Fix the predicate so it exits 0 when met and 1 (with a progress line) when not met." + hint,
-                tail2k(live.output) !== undefined ? `Predicate output:\n${tail2k(live.output)}` : undefined,
-              ]
-                .filter(Boolean)
-                .join("\n\n"),
-            ),
+          return yield* failRefusal(
+            [
+              `sleep_until refused to arm: the predicate is broken on the live state — ${liveVerdict.reason}.`,
+              "Nothing was armed. Fix the predicate so it exits 0 when met and 1 (with a progress line) when not met." + hint,
+              tail2k(live.output) !== undefined ? `Predicate output:\n${tail2k(live.output)}` : undefined,
+            ]
+              .filter(Boolean)
+              .join("\n\n"),
           )
 
         const example = yield* scheduler.judgeCheck({ ...probeOptions, state: met_example })
         const exampleVerdict = SessionSleepScheduler.classifyCheck(example)
 
         if (exampleVerdict.kind !== "met")
-          return yield* Effect.fail(
-            new Error(
-              [
-                "sleep_until refused to arm: your met_example does not satisfy your own predicate.",
-                `Predicate on live state  → ${describeVerdict(liveVerdict)}: ${tail2k(live.output) ?? "(no output)"}`,
-                `Predicate on met_example → ${describeVerdict(exampleVerdict)}: ${tail2k(example.output) ?? "(no output)"}`,
-                "You cannot currently detect the state you are waiting for: either the predicate or the example is wrong — fix one, then re-arm. Nothing was armed." + hint,
-              ].join("\n\n"),
-            ),
+          return yield* failRefusal(
+            [
+              "sleep_until refused to arm: your met_example does not satisfy your own predicate.",
+              `Predicate on live state  → ${describeVerdict(liveVerdict)}: ${tail2k(live.output) ?? "(no output)"}`,
+              `Predicate on met_example → ${describeVerdict(exampleVerdict)}: ${tail2k(example.output) ?? "(no output)"}`,
+              "You cannot currently detect the state you are waiting for: either the predicate or the example is wrong — fix one, then re-arm. Nothing was armed." + hint,
+            ].join("\n\n"),
           )
 
         const trigger = yield* scheduler.arm({
@@ -383,6 +440,7 @@ export const SleepUntilTool = Tool.define<
           output: [
             `Sleep armed (${trigger.id}). Waiting for: ${params.description}`,
             `Check: ${human} — proven at arm time (met_example → exit 0, live state → exit 1).`,
+            tautology,
             `Checks run every ${intervalSeconds}s in the background; timeout at ${deadline}.`,
             `A broken check (bad exit code, command not found, timeout, or silent exit 1) counts toward a ${MAX_BROKEN_CHECKS}-strike breaker: reaching it disarms the trigger and wakes you.`,
             tail2k(observed.output) !== undefined ? `Live state now (unmet):\n${tail2k(observed.output)}` : undefined,
@@ -416,7 +474,7 @@ export const SleepUntilTool = Tool.define<
         "The trigger survives server restarts. Arming again replaces the previous trigger; cancel with sleep_cancel.",
         `Broken checks accumulate while armed: ${MAX_BROKEN_CHECKS} of them disarm the trigger and wake you with the failure, so a misbehaving check can never spin silently until the timeout.`,
         "Re-arming the same wait (identical check) that already timed out or broke repeatedly is refused after a few attempts (sleep.max_consecutive_timeouts, default 3): change the approach, or report to the user instead. Waiting for something different always remains available.",
-        "loop_forever keeps a looping session alive: whenever a turn ends without a new sleep_until armed, this exact watcher re-arms itself (after fired or timed-out wakes — a timeout is a normal cycle for a looping watch, and the manual cost guard above does not apply to it). Only a broken check stops the auto re-arm; each wake announces the re-arm, and you stop the loop with sleep_cancel or by re-arming without loop_forever.",
+        "loop_forever keeps a looping session alive: whenever a turn ends without a new sleep_until armed, this exact watcher re-arms itself (after fired or timed-out wakes — a timeout is a normal cycle for a looping watch, and the manual cost guard above does not apply to it). A broken check, or reaching the consecutive-timeout cap (sleep.max_consecutive_timeouts, default 3), stops the auto re-arm; each wake announces the re-arm, and you stop the loop with sleep_cancel or by re-arming without loop_forever.",
         "Use for external events: a forum reply appears, a payment lands, a long job finishes, a file changes.",
         "Do not use it as a short timer — to wait a few seconds inside a command, use sleep in bash instead.",
       ].join(" "),
@@ -432,11 +490,12 @@ export const SleepStatusParameters = Schema.Struct({})
 export const SleepStatusTool = Tool.define<
   typeof SleepStatusParameters,
   Metadata,
-  SessionSleepScheduler.Service
+  SessionSleepScheduler.Service | Database.Service
 >(
   "sleep_status",
   Effect.gen(function* () {
     const scheduler = yield* SessionSleepScheduler.Service
+    const db = (yield* Database.Service).db
 
     return {
       description: [
@@ -458,6 +517,7 @@ export const SleepStatusTool = Tool.define<
           // means the background scheduler has not run it — the wake cannot
           // be trusted until that changes.
           const now = Date.now()
+          const progress = yield* SessionSleep.watchProgress(db, trigger)
           const stalled =
             trigger.status === "pending" && now > trigger.nextCheckAt + Math.max(trigger.intervalMs * 2, 60_000)
           const budgetMs = trigger.deadline - trigger.timeCreated
@@ -468,6 +528,8 @@ export const SleepStatusTool = Tool.define<
             `Waiting for: ${trigger.description}`,
             `Check: ${SleepCheck.describeTrigger(trigger)}`,
             `Checks every ${Math.round(trigger.intervalMs / 1000)}s; next check ${new Date(trigger.nextCheckAt).toISOString()}; timeout ${new Date(trigger.deadline).toISOString()} (${elapsedPct}% of budget elapsed)`,
+            `Consecutive timeouts: ${progress.consecutiveTimeouts}`,
+            `Total watch time: ${humanDuration(now - progress.watchStartedAt)} (since ${new Date(progress.watchStartedAt).toISOString()})`,
             trigger.loopForever
               ? "loop_forever is on: when a turn ends without a new sleep_until armed, this watcher re-arms itself automatically — sleep_cancel stops the loop."
               : undefined,

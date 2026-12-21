@@ -1,6 +1,6 @@
 export * as SessionSleep from "./sleep"
 
-import { and, desc, eq, isNull, lte, or, sql } from "drizzle-orm"
+import { and, desc, eq, isNull, lte, ne, or, sql } from "drizzle-orm"
 import { Effect, Schema } from "effect"
 import type { Database } from "../database/database"
 import { Identifier } from "../id/id"
@@ -11,7 +11,8 @@ import { SessionSleepTable, SessionTable } from "./sql"
 
 type DatabaseService = Database.Interface["db"]
 
-export type Status = "pending" | "fired" | "timed_out" | "failed" | "cancelled"
+/** `refused` rows are audit-only arm-time refusals: never pending, never delivered. */
+export type Status = "pending" | "fired" | "timed_out" | "failed" | "cancelled" | "refused"
 
 /** Statuses whose wake message must still be delivered to the session. */
 const UNDELIVERED: readonly Status[] = ["fired", "timed_out", "failed"]
@@ -188,12 +189,13 @@ export const reverted = Effect.fn("SessionSleep.reverted")(function* (
 })
 
 /** Most recent trigger for a session, regardless of status. Ids are ascending
- * identifiers, so they break ties between arms created in the same millisecond. */
+ * identifiers, so they break ties between arms created in the same millisecond.
+ * Audit-only refused rows are skipped so they can never shadow the real trigger. */
 export const get = Effect.fn("SessionSleep.get")(function* (db: DatabaseService, sessionID: SessionSchema.ID) {
   const row = yield* db
     .select()
     .from(SessionSleepTable)
-    .where(eq(SessionSleepTable.session_id, sessionID))
+    .where(and(eq(SessionSleepTable.session_id, sessionID), ne(SessionSleepTable.status, "refused")))
     .orderBy(desc(SessionSleepTable.time_created), desc(SessionSleepTable.id))
     .get()
     .pipe(Effect.orDie)
@@ -261,11 +263,11 @@ export const sweepOverdue = Effect.fn("SessionSleep.sweepOverdue")(function* (db
   return swept
 })
 
-/** Most recent triggers for a session, newest first — used by the re-arm budget. */
+/** Most recent triggers for a session, newest first — used by the re-arm budget. Includes audit-only refused rows. */
 export const history = Effect.fn("SessionSleep.history")(function* (
   db: DatabaseService,
   sessionID: SessionSchema.ID,
-  limit = 8,
+  limit = 64,
 ) {
   const rows = yield* db
     .select()
@@ -399,6 +401,117 @@ export const recordFailure = Effect.fn("SessionSleep.recordFailure")(function* (
 })
 
 /**
+ * Records an arm-time refusal as an audit row. Refused rows are terminal and
+ * never cancel an armed trigger: they exist only so `history` can show what was
+ * refused and why. Persistence failures are logged and swallowed — the arm was
+ * already refused, so failing to write the audit row must not change the reply.
+ */
+export const recordRefusal = Effect.fn("SessionSleep.recordRefusal")(function* (
+  db: DatabaseService,
+  input: {
+    readonly id: ID
+    readonly sessionID: SessionSchema.ID
+    readonly condition?: string
+    readonly observe?: string
+    readonly predicate?: string
+    readonly metExample?: string
+    readonly variant?: string
+    readonly description: string
+    readonly intervalMs: number
+    readonly checkTimeoutMs: number
+    readonly deadline: number
+    readonly cwd: string
+    readonly shell?: string
+    readonly loopForever?: boolean
+    readonly reason: string
+  },
+) {
+  const now = Date.now()
+  yield* db
+    .insert(SessionSleepTable)
+    .values({
+      id: input.id,
+      session_id: input.sessionID,
+      condition: input.condition ?? "",
+      ...(input.observe === undefined ? {} : { observe: input.observe }),
+      ...(input.predicate === undefined ? {} : { predicate: input.predicate }),
+      ...(input.metExample === undefined ? {} : { met_example: input.metExample }),
+      ...(input.variant === undefined ? {} : { variant: input.variant }),
+      description: input.description,
+      interval_ms: input.intervalMs,
+      check_timeout_ms: input.checkTimeoutMs,
+      deadline: input.deadline,
+      cwd: input.cwd,
+      ...(input.shell === undefined ? {} : { shell: input.shell }),
+      loop_forever: input.loopForever === true,
+      next_check_at: now,
+      last_output: input.reason,
+      status: "refused",
+      time_created: now,
+      time_updated: now,
+      time_finished: now,
+    })
+    .run()
+    .pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("sleep refusal audit row failed", { cause, "session.id": input.sessionID }),
+      ),
+    )
+})
+
+export interface WatchProgress {
+  /** Consecutive timed-out cycles of this check ending at the trigger. */
+  readonly consecutiveTimeouts: number
+  /** Start (epoch ms) of the current watcher chain, used for elapsed watch time. */
+  readonly watchStartedAt: number
+}
+
+const checkKey = (row: Pick<Trigger, "observe" | "predicate" | "condition">) =>
+  row.observe !== undefined && row.predicate !== undefined
+    ? `state\0${row.observe}\0${row.predicate}`
+    : `condition\0${row.condition}`
+
+/**
+ * Derives a watcher's progress from trigger history (rows are the ledger; no
+ * per-row counters to drift on re-arm). Refused and pending rows are skipped;
+ * a different check, a failed/cancelled row, or a non-loop row ends the chain.
+ */
+export const watchProgressOf = (rows: readonly Trigger[], trigger: Trigger): WatchProgress => {
+  const own = checkKey(trigger)
+  let consecutiveTimeouts = trigger.status === "timed_out" ? 1 : 0
+  let counting = trigger.status === "timed_out" || trigger.status === "pending"
+  let chained = trigger.loopForever
+  let watchStartedAt = trigger.timeCreated
+  const at = rows.findIndex((row) => row.id === trigger.id)
+  const older =
+    at === -1 ? rows.filter((row) => row.timeCreated < trigger.timeCreated) : rows.slice(at + 1)
+  for (const row of older) {
+    if (row.status === "refused" || row.status === "pending") continue
+    if (checkKey(row) !== own) break
+    if (counting) {
+      if (row.status === "timed_out") consecutiveTimeouts += 1
+      else counting = false
+    }
+    if (!chained) continue
+    if (!row.loopForever || (row.status !== "timed_out" && row.status !== "fired")) {
+      chained = false
+      continue
+    }
+    watchStartedAt = row.timeCreated
+  }
+  return { consecutiveTimeouts, watchStartedAt }
+}
+
+export const watchProgress = Effect.fn("SessionSleep.watchProgress")(function* (
+  db: DatabaseService,
+  trigger: Trigger,
+  limit = 64,
+) {
+  const rows = yield* history(db, trigger.sessionID, limit)
+  return watchProgressOf(rows, trigger)
+})
+
+/**
  * Terminal transition claim: exactly one caller wins per trigger, and the
  * winner owns wake delivery. `messageID` makes the eventual prompt admission
  * idempotent across crash-recovery redelivery.
@@ -406,7 +519,7 @@ export const recordFailure = Effect.fn("SessionSleep.recordFailure")(function* (
 export const finish = Effect.fn("SessionSleep.finish")(function* (
   db: DatabaseService,
   id: ID,
-  status: Exclude<Status, "pending" | "cancelled">,
+  status: Exclude<Status, "pending" | "cancelled" | "refused">,
   messageID: MessageID,
   lastOutput?: string,
 ) {

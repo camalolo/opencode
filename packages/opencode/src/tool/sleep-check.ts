@@ -30,10 +30,11 @@ export const OutputMarker = Schema.Struct({
   type: Schema.Literal("output_marker"),
   command: Schema.String.annotate({
     description:
-      "Command whose combined stdout+stderr is watched at every check (runs in the platform shell: /bin/sh or cmd.exe).",
+      "Command whose combined stdout+stderr is watched at every check (runs in the platform shell: /bin/sh or cmd.exe). The marker must only be emitted when the condition holds; a pipeline's exit status is its last command, and head/tail/cat/wc exit 0 even on empty input, so `grep … | head -1 && echo M` is always true — use `grep -q … && echo M`; the search covers combined stdout+stderr (ssh banners included); pin the specific event (timestamp/id) so an earlier occurrence can't satisfy it.",
   }),
   marker: Schema.String.annotate({
-    description: "Fixed string (not a regex) whose appearance in the command output means done. Single line.",
+    description:
+      "Fixed string (not a regex) whose appearance in the command output means done. Single line. It must only be emitted when the condition holds — pin the specific event (timestamp/id) so an earlier occurrence can't satisfy it.",
   }),
 })
 
@@ -82,7 +83,8 @@ export const FileQuiet = Schema.Struct({
     description: "File whose last-write time is watched. A missing file counts as quiet.",
   }),
   seconds: PositiveInt.annotate({
-    description: "The file must be unwritten for at least this many seconds.",
+    description:
+      "The file must be unwritten for at least this many seconds. Ensure no ambient writer is more frequent than seconds; an unreachable threshold never fires, only the timeout reveals it.",
   }),
 })
 

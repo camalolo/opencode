@@ -342,6 +342,44 @@ describe("SessionSleep", () => {
   )
 
   itDb(
+    "refusal audit rows are skipped by get and watchProgress, and history returns them",
+    (db) =>
+      Effect.gen(function* () {
+        yield* insertSession(db, "ses_refused")
+        const first = yield* SessionSleep.arm(db, armInput("ses_refused", { loopForever: true }))
+        yield* SessionSleep.finish(db, first.id, "timed_out", SessionSleep.wakeMessageID(first))
+        const second = yield* SessionSleep.arm(db, armInput("ses_refused", { loopForever: true }))
+        yield* SessionSleep.finish(db, second.id, "timed_out", SessionSleep.wakeMessageID(second))
+        const pending = yield* SessionSleep.arm(db, armInput("ses_refused", { loopForever: true }))
+
+        yield* SessionSleep.recordRefusal(db, {
+          id: SessionSleep.ID.ascending(),
+          sessionID: SessionSchema.ID.make("ses_refused"),
+          description: "refused wait",
+          intervalMs: 60_000,
+          checkTimeoutMs: 30_000,
+          deadline: Date.now() + 3_600_000,
+          cwd: "/tmp/test",
+          reason: "Predicate already true at arm time — not armed.",
+        })
+
+        // get skips refused rows, so the pending trigger still wins.
+        const latest = yield* SessionSleep.get(db, SessionSchema.ID.make("ses_refused"))
+        expect(latest?.id).toBe(pending.id)
+        expect(latest?.status).toBe("pending")
+
+        const history = yield* SessionSleep.history(db, SessionSchema.ID.make("ses_refused"))
+        expect(history[0]?.status).toBe("refused")
+        expect(history[0]?.lastOutput).toContain("Predicate already true at arm time")
+        expect(history.map((row) => row.status)).toEqual(["refused", "pending", "timed_out", "timed_out"])
+
+        const progress = yield* SessionSleep.watchProgress(db, pending)
+        expect(progress.consecutiveTimeouts).toBe(2)
+        expect(progress.watchStartedAt).toBe(first.timeCreated)
+      }),
+  )
+
+  itDb(
     "deleting the session cascades its triggers away",
     (db) =>
       Effect.gen(function* () {

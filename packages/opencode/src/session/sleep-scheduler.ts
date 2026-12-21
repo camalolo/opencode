@@ -332,6 +332,7 @@ const layer = Layer.effect(
           const recent = yield* SessionSleep.history(db, input.sessionID)
           let repeatedFailures = 0
           for (const row of recent) {
+            if (row.status === "refused") continue
             if (row.status !== "failed") break
             if (row.observe === latest.observe && row.predicate === latest.predicate) repeatedFailures += 1
           }
@@ -340,6 +341,20 @@ const layer = Layer.effect(
               "session.id": input.sessionID,
               trigger: latest.id,
               repeatedFailures,
+              limit: input.maxConsecutiveFailures,
+            })
+            return undefined
+          }
+          // Timeout cap: a looping watch that has timed out this many times in
+          // a row stops here. Clearing loop_forever (like stopLoop) makes the
+          // stop durable; the wake already told the agent the loop stopped.
+          const progress = yield* SessionSleep.watchProgress(db, latest)
+          if (latest.status === "timed_out" && progress.consecutiveTimeouts >= input.maxConsecutiveFailures) {
+            yield* SessionSleep.stopLoop(db, input.sessionID)
+            yield* Effect.logWarning("loop_forever stopped: consecutive timeouts reached the limit", {
+              "session.id": input.sessionID,
+              trigger: latest.id,
+              consecutiveTimeouts: progress.consecutiveTimeouts,
               limit: input.maxConsecutiveFailures,
             })
             return undefined

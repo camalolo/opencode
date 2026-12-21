@@ -200,7 +200,7 @@ export const Info = Schema.Struct({
       }),
       max_consecutive_timeouts: Schema.optional(PositiveInt).annotate({
         description:
-          "Refuse to re-arm a sleep trigger after this many timed-out or failed attempts of the same wait (identical observe and predicate) on the same session, so a never-true check cannot loop billed wake turns forever. Waiting for something different is never blocked (default: 3)",
+          "Refuse to re-arm a sleep trigger after this many timed-out or failed attempts of the same wait (identical observe and predicate) on the same session, so a never-true check cannot loop billed wake turns forever. Also caps loop_forever auto re-arm after this many consecutive timeouts (the loop stops and says so in the wake). Waiting for something different is never blocked (default: 3)",
       }),
     }),
   ).annotate({
