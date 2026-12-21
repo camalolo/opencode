@@ -211,4 +211,36 @@ describe("normalizeSessionMessages", () => {
       }),
     ])
   })
+
+  test("normalizes durable pending tool input into a pending tool part", () => {
+    const source = [
+      { id: "msg_user", type: "user", text: "check", time: { created: 1 } },
+      {
+        id: "msg_assistant",
+        type: "assistant",
+        agent: "build",
+        model: { id: "claude", providerID: "anthropic" },
+        content: [
+          {
+            type: "tool",
+            id: "call_1",
+            name: "bash",
+            state: { status: "pending", input: '{"command":"ls' },
+            time: { created: 2 },
+          },
+        ],
+        time: { created: 2 },
+      },
+    ] as unknown as SessionMessageInfo[]
+
+    const result = normalizeSessionMessages("ses_1", source)
+
+    expect(result.parts.get("msg_assistant")).toEqual([
+      expect.objectContaining({
+        type: "tool",
+        tool: "bash",
+        state: { status: "pending", input: {}, raw: '{"command":"ls' },
+      }),
+    ])
+  })
 })

@@ -302,32 +302,35 @@ function textPart(sessionID: string, messageID: string, ordinal: number, text: s
 
 function toolPart(sessionID: string, messageID: string, tool: SessionMessageAssistantTool): ToolPart {
   const start = tool.time.ran ?? tool.time.created
+  // Servers built from the fork protocol store in-flight tool input as "pending"
+  // where the vendored client types only know "streaming".
+  const toolState = tool.state as SessionMessageAssistantTool["state"] | { status: "pending"; input: string }
   const state = (() => {
-    if (tool.state.status === "streaming") {
-      const value = Option.getOrUndefined(decodeToolInput(tool.state.input))
+    if (toolState.status === "streaming" || toolState.status === "pending") {
+      const value = Option.getOrUndefined(decodeToolInput(toolState.input))
       const input = normalizeToolInput(tool.name, record(value) ? value : {})
-      return { status: "pending" as const, input, raw: tool.state.input }
+      return { status: "pending" as const, input, raw: toolState.input }
     }
-    if (tool.state.status === "running") {
+    if (toolState.status === "running") {
       return {
         status: "running" as const,
-        input: normalizeToolInput(tool.name, tool.state.input),
-        // metadata: normalizeToolMetadata(tool.name, tool.state.structured),
-        metadata: normalizeToolMetadata(tool.name, tool.state.metadata ?? {}),
+        input: normalizeToolInput(tool.name, toolState.input),
+        // metadata: normalizeToolMetadata(tool.name, toolState.structured),
+        metadata: normalizeToolMetadata(tool.name, toolState.metadata ?? {}),
         time: { start },
       }
     }
-    if (tool.state.status === "error") {
+    if (toolState.status === "error") {
       return {
         status: "error" as const,
-        input: normalizeToolInput(tool.name, tool.state.input),
-        error: tool.state.error.message,
-        // metadata: normalizeToolMetadata(tool.name, tool.state.structured),
-        metadata: normalizeToolMetadata(tool.name, tool.state.metadata ?? {}),
+        input: normalizeToolInput(tool.name, toolState.input),
+        error: toolState.error.message,
+        // metadata: normalizeToolMetadata(tool.name, toolState.structured),
+        metadata: normalizeToolMetadata(tool.name, toolState.metadata ?? {}),
         time: { start, end: tool.time.completed ?? start },
       }
     }
-    const attachments = tool.state.content.flatMap((item, index): FilePart[] =>
+    const attachments = toolState.content.flatMap((item, index): FilePart[] =>
       item.type === "file"
         ? [
             {
@@ -344,11 +347,11 @@ function toolPart(sessionID: string, messageID: string, tool: SessionMessageAssi
     )
     return {
       status: "completed" as const,
-      input: normalizeToolInput(tool.name, tool.state.input),
-      output: tool.state.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n"),
+      input: normalizeToolInput(tool.name, toolState.input),
+      output: toolState.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n"),
       title: tool.name,
-      // metadata: normalizeToolMetadata(tool.name, tool.state.structured),
-      metadata: normalizeToolMetadata(tool.name, tool.state.metadata ?? {}),
+      // metadata: normalizeToolMetadata(tool.name, toolState.structured),
+      metadata: normalizeToolMetadata(tool.name, toolState.metadata ?? {}),
       time: { start, end: tool.time.completed ?? start },
       attachments: attachments.length ? attachments : undefined,
     }
