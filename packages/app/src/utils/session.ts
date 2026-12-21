@@ -19,6 +19,7 @@ export function normalizeSessionInfo(input: SessionInfo | Session): Session {
     model: input.model,
     version: "",
     time: input.time,
+    unattended: "unattended" in input ? input.unattended === true : undefined,
     revert: input.revert && {
       messageID: input.revert.messageID,
       partID: input.revert.partID,

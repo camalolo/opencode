@@ -15,6 +15,7 @@ describe("normalizeSessionInfo", () => {
       title: "New session",
       location: { directory: "/repo/worktree", workspaceID: "workspace-1" },
       subpath: "worktree",
+      unattended: true,
       revert: { messageID: "message-1", partID: "part-1", snapshot: "snapshot", files: [] },
     } as SessionInfo)
 
@@ -33,6 +34,7 @@ describe("normalizeSessionInfo", () => {
       model: { id: "gpt-5", providerID: "openai", variant: "high" },
       version: "",
       time: { created: 1, updated: 1 },
+      unattended: true,
       revert: { messageID: "message-1", partID: "part-1", snapshot: "snapshot" },
     })
   })
