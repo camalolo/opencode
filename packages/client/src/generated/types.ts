@@ -2736,6 +2736,7 @@ export type TasksUpdateInput = {
   readonly name?: {
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly directory?: string | null
     readonly cron?: string | null
     readonly timezone?: string | null | null
     readonly agent?: string | null | null
@@ -2748,6 +2749,7 @@ export type TasksUpdateInput = {
   readonly description?: {
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly directory?: string | null
     readonly cron?: string | null
     readonly timezone?: string | null | null
     readonly agent?: string | null | null
@@ -2757,9 +2759,23 @@ export type TasksUpdateInput = {
     readonly runTimeoutMs?: number | "Infinity" | "-Infinity" | "NaN" | null | null
     readonly retainRuns?: number | "Infinity" | "-Infinity" | "NaN" | null | null
   }["description"]
+  readonly directory?: {
+    readonly name?: string | null
+    readonly description?: string | null | null
+    readonly directory?: string | null
+    readonly cron?: string | null
+    readonly timezone?: string | null | null
+    readonly agent?: string | null | null
+    readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null | null
+    readonly prompt?: string | null
+    readonly enabled?: boolean | null
+    readonly runTimeoutMs?: number | "Infinity" | "-Infinity" | "NaN" | null | null
+    readonly retainRuns?: number | "Infinity" | "-Infinity" | "NaN" | null | null
+  }["directory"]
   readonly cron?: {
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly directory?: string | null
     readonly cron?: string | null
     readonly timezone?: string | null | null
     readonly agent?: string | null | null
@@ -2772,6 +2788,7 @@ export type TasksUpdateInput = {
   readonly timezone?: {
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly directory?: string | null
     readonly cron?: string | null
     readonly timezone?: string | null | null
     readonly agent?: string | null | null
@@ -2784,6 +2801,7 @@ export type TasksUpdateInput = {
   readonly agent?: {
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly directory?: string | null
     readonly cron?: string | null
     readonly timezone?: string | null | null
     readonly agent?: string | null | null
@@ -2796,6 +2814,7 @@ export type TasksUpdateInput = {
   readonly model?: {
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly directory?: string | null
     readonly cron?: string | null
     readonly timezone?: string | null | null
     readonly agent?: string | null | null
@@ -2808,6 +2827,7 @@ export type TasksUpdateInput = {
   readonly prompt?: {
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly directory?: string | null
     readonly cron?: string | null
     readonly timezone?: string | null | null
     readonly agent?: string | null | null
@@ -2820,6 +2840,7 @@ export type TasksUpdateInput = {
   readonly enabled?: {
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly directory?: string | null
     readonly cron?: string | null
     readonly timezone?: string | null | null
     readonly agent?: string | null | null
@@ -2832,6 +2853,7 @@ export type TasksUpdateInput = {
   readonly runTimeoutMs?: {
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly directory?: string | null
     readonly cron?: string | null
     readonly timezone?: string | null | null
     readonly agent?: string | null | null
@@ -2844,6 +2866,7 @@ export type TasksUpdateInput = {
   readonly retainRuns?: {
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly directory?: string | null
     readonly cron?: string | null
     readonly timezone?: string | null | null
     readonly agent?: string | null | null

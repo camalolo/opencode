@@ -60,6 +60,7 @@ export interface CreateInput {
 export interface UpdateInput {
   readonly name?: string
   readonly description?: string | null
+  readonly directory?: string
   readonly cron?: string
   readonly timezone?: string | null
   readonly agent?: string | null
@@ -244,6 +245,7 @@ export const updateTask = Effect.fn("ScheduledTask.updateTask")(function* (
   const updated: TaskRow = {
     ...current,
     name: input.name ?? current.name,
+    directory: input.directory ?? current.directory,
     description: input.description === undefined ? current.description : input.description,
     cron,
     timezone,
@@ -265,7 +267,7 @@ export const updateTask = Effect.fn("ScheduledTask.updateTask")(function* (
     .pipe(
       Effect.catch((error) =>
         findUniqueViolation(error)
-          ? Effect.fail(new DuplicateError({ directory: AbsolutePath.make(current.directory), name: updated.name }))
+          ? Effect.fail(new DuplicateError({ directory: AbsolutePath.make(updated.directory), name: updated.name }))
           : Effect.die(error),
       ),
     )

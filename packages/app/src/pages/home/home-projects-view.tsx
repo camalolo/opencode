@@ -11,7 +11,12 @@ import { Icon as IconV2 } from "@opencode-ai/ui/v2/icon"
 import { IconButtonV2 } from "@opencode-ai/ui/v2/icon-button-v2"
 import { MenuV2 } from "@opencode-ai/ui/v2/menu-v2"
 import { TooltipV2 } from "@opencode-ai/ui/v2/tooltip-v2"
-import { getProjectAvatarVariant, type HomeProjectSelection, type LocalProject } from "@/context/layout"
+import {
+  getProjectAvatarVariant,
+  type HomeProjectSelection,
+  type LocalProject,
+  SCHEDULED_TASKS_DIRECTORY,
+} from "@/context/layout"
 import { ServerConnection } from "@/context/server"
 import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
@@ -113,6 +118,19 @@ export function HomeProjectsView(props: HomeProjectsViewProps) {
                   items={props.projects()}
                 />
               </Show>
+              <div class="mt-1 flex min-w-0 flex-col gap-1">
+                <HomeScheduledTasksRow
+                  language={props.language}
+                  selected={
+                    props.selection().server === ServerConnection.key(props.servers()[0]) &&
+                    props.selection().directory === SCHEDULED_TASKS_DIRECTORY
+                  }
+                  disabled={props.serverHealth(props.servers()[0])?.healthy === false}
+                  onClick={() =>
+                    props.servers()[0] && props.onSelectProject(props.servers()[0], SCHEDULED_TASKS_DIRECTORY)
+                  }
+                />
+              </div>
             </div>
           }
         >
@@ -136,6 +154,17 @@ export function HomeProjectsView(props: HomeProjectsViewProps) {
                     <Show when={healthy() && hasProjects() && !collapsed()}>
                       <div class="mx-3 h-px bg-v2-border-border-base" />
                       <HomeProjectList {...props} {...contextMenuProps} server={item} items={projects()} />
+                    </Show>
+                    <Show when={!collapsed()}>
+                      <HomeScheduledTasksRow
+                        language={props.language}
+                        selected={
+                          props.selection().server === ServerConnection.key(item) &&
+                          props.selection().directory === SCHEDULED_TASKS_DIRECTORY
+                        }
+                        disabled={!healthy()}
+                        onClick={() => props.onSelectProject(item, SCHEDULED_TASKS_DIRECTORY)}
+                      />
                     </Show>
                   </div>
                 )
@@ -582,6 +611,28 @@ function HomeProjectRow(
         />
       </div>
     </div>
+  )
+}
+
+function HomeScheduledTasksRow(props: {
+  language: ReturnType<typeof useLanguage>
+  selected: boolean
+  disabled: boolean
+  onClick: () => void
+}) {
+  return (
+    <HomeProjectNavButton
+      type="button"
+      data-component="home-scheduled-tasks-row"
+      class="disabled:opacity-60 [&>[data-slot=icon-svg]]:text-v2-icon-icon-muted"
+      data-selected={props.selected ? "" : undefined}
+      aria-current={props.selected ? "page" : undefined}
+      disabled={props.disabled}
+      onClick={props.onClick}
+    >
+      <IconV2 name="clock" size="small" />
+      <span class={HOME_PROJECT_NAV_LABEL}>{props.language.t("home.project.scheduledTasks")}</span>
+    </HomeProjectNavButton>
   )
 }
 

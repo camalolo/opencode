@@ -65,6 +65,13 @@ class Model extends Schema.Class<Model>("ConfigV2.Model")({
 export class Info extends Schema.Class<Info>("ConfigV2.Provider")({
   name: Schema.String.pipe(Schema.optional),
   env: Schema.String.pipe(Schema.Array, Schema.optional),
+  discover: Schema.Boolean.pipe(Schema.optional).annotate({
+    description:
+      "Discover models from this provider's /models endpoint (OpenAI-compatible providers only). " +
+      "Config-declared models always take precedence. Discovered models map the metadata the endpoint " +
+      "reports (input modalities, reasoning levels, context/output limits, per-million pricing) and stay " +
+      "conservative otherwise; they are re-fetched every 10 minutes and pruned when they vanish upstream.",
+  }),
   api: ProviderV2.Api.pipe(Schema.optional),
   request: Request.pipe(Schema.optional),
   models: Schema.Record(Schema.String, Model).pipe(Schema.optional),

@@ -1,5 +1,5 @@
 import { useGlobal } from "@/context/global"
-import { type HomeProjectSelection, useLayout } from "@/context/layout"
+import { type HomeProjectSelection, SCHEDULED_TASKS_DIRECTORY, useLayout } from "@/context/layout"
 import { ServerConnection, useServer } from "@/context/server"
 import { useServerSync } from "@/context/server-sync"
 import { useTabs } from "@/context/tabs"
@@ -77,6 +77,10 @@ export function createHomeController() {
       select: (conn: ServerConnection.Any, directory: string) => {
         const key = ServerConnection.key(conn)
         if (global.servers.health[key]?.healthy === false) return
+        if (directory === SCHEDULED_TASKS_DIRECTORY) {
+          setSelection(toggleHomeProjectSelection(selection(), key, directory))
+          return
+        }
         if (
           !global
             .ensureServerCtx(conn)

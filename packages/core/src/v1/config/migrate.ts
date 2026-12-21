@@ -176,6 +176,7 @@ function migrateProvider(info: ConfigProviderV1.Info) {
   return {
     name: info.name,
     env: info.env,
+    discover: info.discover,
     api: info.npm
       ? {
           type: "aisdk" as const,

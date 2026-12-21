@@ -11,7 +11,7 @@ import {
   retainHomeSessions,
   type HomeSessionEvents,
 } from "@/context/global-sync/home-session-index"
-import type { LocalProject } from "@/context/layout"
+import { type LocalProject, SCHEDULED_TASKS_DIRECTORY } from "@/context/layout"
 import { useLanguage } from "@/context/language"
 import { ServerConnection } from "@/context/server"
 import { sessionHasOpenTab, useTabs } from "@/context/tabs"
@@ -43,6 +43,7 @@ export function createHomeSessionsController(home: HomeController) {
   const command = useCommand()
   const dialog = useDialog()
   const language = useLanguage()
+  const scheduledTasks = createMemo(() => home.selection.value().directory === SCHEDULED_TASKS_DIRECTORY)
   const projectDirectories = createMemo(() => {
     const project = home.project.selected()
     if (!project) return home.project.list().flatMap(directories)
@@ -86,14 +87,20 @@ export function createHomeSessionsController(home: HomeController) {
       Date.now(),
     ),
   )
-  const allRecords = createMemo(() =>
-    buildHomeSessionRecords({
+  const allRecords = createMemo(() => {
+    if (scheduledTasks())
+      return buildScheduledSessionRecords({
+        sessions: indexedSessions,
+        projects: home.project.list,
+        projectByID,
+      })
+    return buildHomeSessionRecords({
       sessions: indexedSessions,
       projectDirectories,
       projects: home.project.list,
       projectByID,
-    }),
-  )
+    })
+  })
   const records = createMemo(() => allRecords().slice(0, HOME_SESSION_LIMIT))
   const groups = createMemo(() => groupSessions(records(), language))
   const prefetched = new Set<string>()
@@ -176,9 +183,9 @@ export function createHomeSessionsController(home: HomeController) {
         record.session.time.updated ?? record.session.time.created,
     },
     session: {
-      showProjectName: () => !home.project.selected(),
+      showProjectName: () => scheduledTasks() || !home.project.selected(),
       server: () => home.selection.value().server,
-      canCreate: () => !!home.project.newSession(),
+      canCreate: () => !scheduledTasks() && !!home.project.newSession(),
       create: home.project.openNewSession,
       open: (session: Session, options?: OpenSessionOptions) => {
         const directoryKey = pathKey(session.directory)
@@ -195,12 +202,12 @@ export function createHomeSessionsController(home: HomeController) {
         const directory = project?.worktree ?? session.directory
         const ctx = home.server.focusedContext()
         if (!ctx) return
-        ctx.projects.open(directory)
+        if (!session.unattended) ctx.projects.open(directory)
         if (options?.background) {
           tabs.addSessionTab({ server: ServerConnection.key(conn), sessionId: session.id })
           return
         }
-        ctx.projects.touch(directory)
+        if (!session.unattended) ctx.projects.touch(directory)
         void startTransition(() => {
           const tab = tabs.addSessionTab({ server: ServerConnection.key(conn), sessionId: session.id })
           tabs.select(tab)
@@ -267,6 +274,30 @@ function buildHomeSessionRecords(input: {
               pathKey(item.worktree) === directory || item.sandboxes?.some((sandbox) => pathKey(sandbox) === directory),
           ) ?? projectForSession(session, input.projects(), input.projectByID())
       if (!project) return []
+      return { session, project, projectName: displayName(project) }
+    })
+}
+
+function buildScheduledSessionRecords(input: {
+  sessions: () => Session[]
+  projects: () => LocalProject[]
+  projectByID: () => Map<string, LocalProject>
+}) {
+  return [...new Map(input.sessions().filter((session) => session.unattended).map((session) => [session.id, session] as const)).values()]
+    .sort(compareSessionTime)
+    .map((session) => {
+      const directory = pathKey(session.directory)
+      const project =
+        input
+          .projects()
+          .find(
+            (item) =>
+              pathKey(item.worktree) === directory || item.sandboxes?.some((sandbox) => pathKey(sandbox) === directory),
+          ) ??
+        projectForSession(session, input.projects(), input.projectByID()) ?? {
+          worktree: session.directory,
+          expanded: false,
+        }
       return { session, project, projectName: displayName(project) }
     })
 }

@@ -551,6 +551,7 @@ type Endpoint11_3Input = {
   readonly location?: Endpoint11_3Request["query"]["location"]
   readonly name?: Endpoint11_3Request["payload"]["name"]
   readonly description?: Endpoint11_3Request["payload"]["description"]
+  readonly directory?: Endpoint11_3Request["payload"]["directory"]
   readonly cron?: Endpoint11_3Request["payload"]["cron"]
   readonly timezone?: Endpoint11_3Request["payload"]["timezone"]
   readonly agent?: Endpoint11_3Request["payload"]["agent"]
@@ -567,6 +568,7 @@ const Endpoint11_3 = (raw: RawClient["server.task"]) => (input: Endpoint11_3Inpu
     payload: {
       name: input["name"],
       description: input["description"],
+      directory: input["directory"],
       cron: input["cron"],
       timezone: input["timezone"],
       agent: input["agent"],

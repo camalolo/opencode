@@ -2203,7 +2203,7 @@ export default function Page() {
         </Switch>
       </div>
 
-      <Show when={(params.id || !newSessionDesign()) && !mobileChanges()}>
+      <Show when={(params.id || !newSessionDesign()) && !mobileChanges() && info()?.unattended !== true}>
         {(_) => {
           const controller = createSessionComposerRegionController({
             state: composer,
@@ -2316,6 +2316,11 @@ export default function Page() {
             />
           )
         }}
+      </Show>
+      <Show when={info()?.unattended}>
+        <div class="flex shrink-0 items-center justify-center px-4 pb-4 pt-2 text-[12px] leading-4 text-v2-text-text-faint">
+          {language.t("session.scheduled.readonly")}
+        </div>
       </Show>
       <Show when={!!params.id && mobileTabsBottom()}>{mobileTabs(true, true)}</Show>
     </>

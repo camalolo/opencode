@@ -118,6 +118,24 @@ describe("ScheduledTask", () => {
   )
 
   itDb(
+    "update moves a task to another directory and enforces uniqueness there",
+    (db) =>
+      Effect.gen(function* () {
+        const info = yield* createTask(db)
+        const moved = yield* ScheduledTask.updateTask(db, info.id, { directory: "/tmp/task-moved" })
+        expect(moved.directory).toBe("/tmp/task-moved")
+        expect(yield* ScheduledTask.byDirectory(db, DIRECTORY)).toHaveLength(0)
+        expect((yield* ScheduledTask.byDirectory(db, "/tmp/task-moved")).map((item) => item.id)).toEqual([info.id])
+
+        yield* createTask(db, { name: "taken", directory: "/tmp/task-taken" })
+        const duplicate = yield* ScheduledTask.updateTask(db, info.id, { directory: "/tmp/task-taken", name: "taken" }).pipe(
+          Effect.flip,
+        )
+        expect(duplicate._tag).toBe("Task.DuplicateError")
+      }),
+  )
+
+  itDb(
     "claimDue claims each due slot exactly once and skips tasks with an active run",
     (db) =>
       Effect.gen(function* () {

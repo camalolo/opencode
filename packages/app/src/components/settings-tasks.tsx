@@ -11,7 +11,7 @@ import { useNavigate } from "@solidjs/router"
 import { createQuery, useMutation } from "@tanstack/solid-query"
 import type { Task } from "@opencode-ai/schema/task"
 import { DateTime, Duration } from "luxon"
-import { For, Show, createResource, createSignal, onCleanup, type Component } from "solid-js"
+import { For, Show, createMemo, createResource, createSignal, onCleanup, type Component } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
@@ -34,7 +34,7 @@ type TaskModelRef = NonNullable<Task.Info["model"]>
 
 type TaskSaveInput = {
   name: string
-  directory?: string
+  directory: string
   description: string | null
   cron: string
   timezone: string | null
@@ -106,12 +106,13 @@ function createTasksApi(input: {
     listAll: () => request<{ data: Task.Info[] }>("/api/task?all=true").then((result) => result.data),
     create: (body: TaskSaveInput) => {
       const params = new URLSearchParams()
-      params.append("location[directory]", body.directory ?? "/")
-      return request<{ data: Task.Info }>(`/api/task?${params.toString()}`, { method: "POST", body }).then(
+      params.append("location[directory]", body.directory)
+      const { directory: _, ...payload } = body
+      return request<{ data: Task.Info }>(`/api/task?${params.toString()}`, { method: "POST", body: payload }).then(
         (result) => result.data,
       )
     },
-    update: (task: Task.Info, body: Partial<Omit<TaskSaveInput, "directory">>) => {
+    update: (task: Task.Info, body: Partial<TaskSaveInput>) => {
       const params = new URLSearchParams()
       params.append("location[directory]", task.directory)
       return request<{ data: Task.Info }>(`/api/task/${encodeURIComponent(task.id)}?${params.toString()}`, {
@@ -619,7 +620,7 @@ function SettingsTasksRemove(props: {
 const emptyForm: TaskFormState = {
   name: "",
   description: "",
-  cron: "",
+  cron: "0 9 * * *",
   timezone: "",
   agent: "",
   model: "",
@@ -627,7 +628,7 @@ const emptyForm: TaskFormState = {
   runTimeoutMs: "",
   retainRuns: "",
   enabled: true,
-  directory: "",
+  directory: "/",
   errors: {},
 }
 
@@ -643,7 +644,43 @@ type TaskFormState = {
   retainRuns: string
   enabled: boolean
   directory: string
-  errors: { name?: string; cron?: string; prompt?: string; submit?: string }
+  errors: { name?: string; cron?: string; prompt?: string; directory?: string; submit?: string }
+}
+
+type CronPreset = "minutes" | "hours" | "daily" | "weekly" | "monthly" | "custom"
+
+type CronBuilder = {
+  preset: CronPreset
+  interval: string
+  hour: string
+  minute: string
+  weekday: string
+  day: string
+}
+
+function parseCron(cron: string): CronBuilder {
+  const base: CronBuilder = { preset: "custom", interval: "5", hour: "9", minute: "0", weekday: "1", day: "1" }
+  const text = cron.trim()
+  const minutes = /^\*\/(\d+) \* \* \* \*$/.exec(text)
+  if (minutes) return { ...base, preset: "minutes", interval: minutes[1] }
+  const hours = /^0 \*\/(\d+) \* \* \*$/.exec(text)
+  if (hours) return { ...base, preset: "hours", interval: hours[1] }
+  const weekly = /^(\d+) (\d+) \* \* (\d)$/.exec(text)
+  if (weekly) return { ...base, preset: "weekly", minute: weekly[1], hour: weekly[2], weekday: weekly[3] }
+  const monthly = /^(\d+) (\d+) (\d+) \* \*$/.exec(text)
+  if (monthly) return { ...base, preset: "monthly", minute: monthly[1], hour: monthly[2], day: monthly[3] }
+  const daily = /^(\d+) (\d+) \* \* \*$/.exec(text)
+  if (daily) return { ...base, preset: "daily", minute: daily[1], hour: daily[2] }
+  return base
+}
+
+function composeCron(builder: CronBuilder) {
+  if (builder.preset === "minutes") return `*/${builder.interval} * * * *`
+  if (builder.preset === "hours") return `0 */${builder.interval} * * *`
+  if (builder.preset === "daily") return `${builder.minute} ${builder.hour} * * *`
+  if (builder.preset === "weekly") return `${builder.minute} ${builder.hour} * * ${builder.weekday}`
+  if (builder.preset === "monthly") return `${builder.minute} ${builder.hour} ${builder.day} * *`
+  return ""
 }
 
 function TaskForm(props: {
@@ -653,12 +690,75 @@ function TaskForm(props: {
   onDone: () => void
 }) {
   const language = useLanguage()
+  const queryOptions = useQueryOptions()
   const [form, setForm] = createStore<TaskFormState>(formState(props.task))
+  const [cronBuilder, setCronBuilder] = createStore<CronBuilder>(parseCron(form.cron))
   const [cronCheck, setCronCheck] = createSignal<{ cron: string; timezone: string }>()
 
   const [checkResult] = createResource(cronCheck, (input) =>
     props.api.validate({ cron: input.cron, timezone: input.timezone || null }),
   )
+
+  const directory = () => form.directory.trim() || "/"
+  const providersQuery = createQuery(() => queryOptions().providers(pathKey(directory())))
+  const modelOptions = createMemo(() => {
+    const options = [{ value: "", label: language.t("dialog.tasks.form.model.default") }]
+    const data = providersQuery.data
+    if (data) {
+      const ids = data.connected.length > 0 ? data.connected : Array.from(data.all.keys())
+      for (const id of ids) {
+        const provider = data.all.get(id)
+        if (!provider) continue
+        for (const model of Object.values(provider.models)) {
+          options.push({ value: `${provider.id}/${model.id}`, label: `${provider.name} · ${model.name}` })
+        }
+      }
+    }
+    if (form.model && !options.some((option) => option.value === form.model)) {
+      options.push({ value: form.model, label: form.model })
+    }
+    return options
+  })
+
+  const presetOptions = () => [
+    { value: "minutes", label: language.t("dialog.tasks.form.cron.preset.minutes") },
+    { value: "hours", label: language.t("dialog.tasks.form.cron.preset.hours") },
+    { value: "daily", label: language.t("dialog.tasks.form.cron.preset.daily") },
+    { value: "weekly", label: language.t("dialog.tasks.form.cron.preset.weekly") },
+    { value: "monthly", label: language.t("dialog.tasks.form.cron.preset.monthly") },
+    { value: "custom", label: language.t("dialog.tasks.form.cron.preset.custom") },
+  ]
+  const numberOptions = (values: number[], current: string) => {
+    const all = values.includes(Number(current)) ? values : [...values, Number(current)].toSorted((a, b) => a - b)
+    return all.map((value) => ({ value: String(value), label: String(value) }))
+  }
+  const minuteOptions = () => numberOptions(Array.from({ length: 60 }, (_, index) => index), cronBuilder.minute)
+  const hourOptions = () => numberOptions(Array.from({ length: 24 }, (_, index) => index), cronBuilder.hour)
+  const minuteIntervalOptions = () =>
+    numberOptions([1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30], cronBuilder.interval)
+  const hourIntervalOptions = () => numberOptions([1, 2, 3, 4, 6, 8, 12], cronBuilder.interval)
+  const dayOptions = () => numberOptions(Array.from({ length: 31 }, (_, index) => index + 1), cronBuilder.day)
+  const weekdayOptions = () =>
+    Array.from({ length: 7 }, (_, value) => ({
+      value: String(value),
+      label: new Intl.DateTimeFormat(language.intl(), { weekday: "long", timeZone: "UTC" }).format(
+        new Date(Date.UTC(2024, 0, 7 + value)),
+      ),
+    }))
+
+  const applyBuilder = () => {
+    if (cronBuilder.preset === "custom") return
+    setField("cron", composeCron(cronBuilder))
+    checkCron()
+  }
+  const setPreset = (preset: CronPreset) => {
+    setCronBuilder("preset", preset)
+    applyBuilder()
+  }
+  const setBuilderField = (key: Exclude<keyof CronBuilder, "preset">, value: string) => {
+    setCronBuilder(key, value)
+    applyBuilder()
+  }
 
   const checkCron = () => {
     const cron = form.cron.trim()
@@ -677,7 +777,7 @@ function TaskForm(props: {
 
   const setField = (key: Exclude<keyof TaskFormState, "errors" | "enabled">, value: string) => {
     setForm(key, value)
-    if (key === "name" || key === "cron" || key === "prompt") setForm("errors", key, undefined)
+    if (key === "name" || key === "cron" || key === "prompt" || key === "directory") setForm("errors", key, undefined)
     // The preview reflects the last checked schedule; stale results reset.
     if (key === "cron" || key === "timezone") setCronCheck(undefined)
     setForm("errors", "submit", undefined)
@@ -694,11 +794,13 @@ function TaskForm(props: {
   const submit = (event: SubmitEvent) => {
     event.preventDefault()
     const errors: TaskFormState["errors"] = {}
+    const directoryValue = form.directory.trim()
     if (!form.name.trim()) errors.name = language.t("dialog.tasks.form.error.name")
     if (!form.cron.trim()) errors.cron = language.t("dialog.tasks.form.error.cron")
     if (!form.prompt.trim()) errors.prompt = language.t("dialog.tasks.form.error.prompt")
+    if (!directoryValue.startsWith("/")) errors.directory = language.t("dialog.tasks.form.error.directory")
     setForm("errors", errors)
-    if (errors.name || errors.cron || errors.prompt) return
+    if (errors.name || errors.cron || errors.prompt || errors.directory) return
 
     const runTimeoutMs = parseNonNegativeInt(form.runTimeoutMs)
     const retainRuns = parseNonNegativeInt(form.retainRuns)
@@ -709,6 +811,7 @@ function TaskForm(props: {
 
     saveMutation.mutate({
       name: form.name.trim(),
+      directory: directoryValue,
       description: form.description.trim() || null,
       cron: form.cron.trim(),
       timezone: form.timezone.trim() || null,
@@ -764,15 +867,18 @@ function TaskForm(props: {
             />
           </Field>
           <div class="grid grid-cols-2 gap-4">
-            <Field invalid={!!form.errors.cron || cronInvalid()}>
+            <Field>
               <Field.Label>{language.t("dialog.tasks.form.cron")}</Field.Label>
-              <TextInputV2
+              <SelectV2
                 appearance="large"
                 class="!w-full"
-                value={form.cron}
-                placeholder={language.t("dialog.tasks.form.cron.placeholder")}
-                onInput={(event) => setField("cron", event.currentTarget.value)}
-                onBlur={checkCron}
+                options={presetOptions()}
+                current={presetOptions().find((option) => option.value === cronBuilder.preset)}
+                value={(option) => option.value}
+                label={(option) => option.label}
+                onSelect={(option) => setPreset((option?.value as CronPreset) ?? "custom")}
+                placement="bottom-start"
+                gutter={6}
               />
             </Field>
             <Field>
@@ -787,6 +893,115 @@ function TaskForm(props: {
               />
             </Field>
           </div>
+          <Show when={cronBuilder.preset === "minutes"}>
+            <Field>
+              <Field.Label>{language.t("dialog.tasks.form.cron.everyMinutes")}</Field.Label>
+              <SelectV2
+                appearance="large"
+                class="!w-full"
+                options={minuteIntervalOptions()}
+                current={minuteIntervalOptions().find((option) => option.value === cronBuilder.interval)}
+                value={(option) => option.value}
+                label={(option) => option.label}
+                onSelect={(option) => setBuilderField("interval", option?.value ?? "5")}
+                placement="bottom-start"
+                gutter={6}
+              />
+            </Field>
+          </Show>
+          <Show when={cronBuilder.preset === "hours"}>
+            <Field>
+              <Field.Label>{language.t("dialog.tasks.form.cron.everyHours")}</Field.Label>
+              <SelectV2
+                appearance="large"
+                class="!w-full"
+                options={hourIntervalOptions()}
+                current={hourIntervalOptions().find((option) => option.value === cronBuilder.interval)}
+                value={(option) => option.value}
+                label={(option) => option.label}
+                onSelect={(option) => setBuilderField("interval", option?.value ?? "1")}
+                placement="bottom-start"
+                gutter={6}
+              />
+            </Field>
+          </Show>
+          <Show when={cronBuilder.preset === "weekly"}>
+            <Field>
+              <Field.Label>{language.t("dialog.tasks.form.cron.weekday")}</Field.Label>
+              <SelectV2
+                appearance="large"
+                class="!w-full"
+                options={weekdayOptions()}
+                current={weekdayOptions().find((option) => option.value === cronBuilder.weekday)}
+                value={(option) => option.value}
+                label={(option) => option.label}
+                onSelect={(option) => setBuilderField("weekday", option?.value ?? "1")}
+                placement="bottom-start"
+                gutter={6}
+              />
+            </Field>
+          </Show>
+          <Show when={cronBuilder.preset === "monthly"}>
+            <Field>
+              <Field.Label>{language.t("dialog.tasks.form.cron.day")}</Field.Label>
+              <SelectV2
+                appearance="large"
+                class="!w-full"
+                options={dayOptions()}
+                current={dayOptions().find((option) => option.value === cronBuilder.day)}
+                value={(option) => option.value}
+                label={(option) => option.label}
+                onSelect={(option) => setBuilderField("day", option?.value ?? "1")}
+                placement="bottom-start"
+                gutter={6}
+              />
+            </Field>
+          </Show>
+          <Show when={cronBuilder.preset === "daily" || cronBuilder.preset === "weekly" || cronBuilder.preset === "monthly"}>
+            <div class="grid grid-cols-2 gap-4">
+              <Field>
+                <Field.Label>{language.t("dialog.tasks.form.cron.hour")}</Field.Label>
+                <SelectV2
+                  appearance="large"
+                  class="!w-full"
+                  options={hourOptions()}
+                  current={hourOptions().find((option) => option.value === cronBuilder.hour)}
+                  value={(option) => option.value}
+                  label={(option) => option.label}
+                  onSelect={(option) => setBuilderField("hour", option?.value ?? "9")}
+                  placement="bottom-start"
+                  gutter={6}
+                />
+              </Field>
+              <Field>
+                <Field.Label>{language.t("dialog.tasks.form.cron.minute")}</Field.Label>
+                <SelectV2
+                  appearance="large"
+                  class="!w-full"
+                  options={minuteOptions()}
+                  current={minuteOptions().find((option) => option.value === cronBuilder.minute)}
+                  value={(option) => option.value}
+                  label={(option) => option.label}
+                  onSelect={(option) => setBuilderField("minute", option?.value ?? "0")}
+                  placement="bottom-start"
+                  gutter={6}
+                />
+              </Field>
+            </div>
+          </Show>
+          <Show when={cronBuilder.preset === "custom"}>
+            <Field invalid={!!form.errors.cron || cronInvalid()}>
+              <Field.Label>{language.t("dialog.tasks.form.cron.expression")}</Field.Label>
+              <TextInputV2
+                appearance="large"
+                class="!w-full"
+                value={form.cron}
+                placeholder={language.t("dialog.tasks.form.cron.placeholder")}
+                onInput={(event) => setField("cron", event.currentTarget.value)}
+                onBlur={checkCron}
+              />
+            </Field>
+          </Show>
           <Show when={cronCheck() && (checkResult.loading || nextFire() || cronInvalid())}>
             <span
               class="text-[13px]"
@@ -805,34 +1020,32 @@ function TaskForm(props: {
           <div class="grid grid-cols-2 gap-4">
             <Field>
               <Field.Label>{language.t("dialog.tasks.form.model")}</Field.Label>
+              <SelectV2
+                appearance="large"
+                class="!w-full"
+                options={modelOptions()}
+                current={
+                  modelOptions().find((option) => option.value === form.model) ?? modelOptions()[0]
+                }
+                value={(option) => option.value}
+                label={(option) => option.label}
+                onSelect={(option) => setField("model", option?.value ?? "")}
+                placement="bottom-start"
+                gutter={6}
+                sameWidth
+              />
+            </Field>
+            <Field invalid={!!form.errors.directory}>
+              <Field.Label>{language.t("settings.tasks.form.directory")}</Field.Label>
               <TextInputV2
                 appearance="large"
                 class="!w-full"
-                value={form.model}
-                placeholder={language.t("dialog.tasks.form.model.placeholder")}
-                onInput={(event) => setField("model", event.currentTarget.value)}
+                value={form.directory}
+                placeholder={language.t("settings.tasks.form.directory.placeholder")}
+                onInput={(event) => setField("directory", event.currentTarget.value)}
+                invalid={!!form.errors.directory}
               />
             </Field>
-            <Show
-              when={props.task}
-              fallback={
-                <Field>
-                  <Field.Label>{language.t("settings.tasks.form.directory")}</Field.Label>
-                  <TextInputV2
-                    appearance="large"
-                    class="!w-full"
-                    value={form.directory}
-                    placeholder={language.t("settings.tasks.form.directory.placeholder")}
-                    onInput={(event) => setField("directory", event.currentTarget.value)}
-                  />
-                </Field>
-              }
-            >
-              <Field>
-                <Field.Label>{language.t("settings.tasks.form.directory")}</Field.Label>
-                <TextInputV2 appearance="large" class="!w-full" value={props.task?.directory ?? ""} disabled />
-              </Field>
-            </Show>
           </div>
           <div class="grid grid-cols-2 gap-4">
             <Field>

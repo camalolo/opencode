@@ -1,7 +1,7 @@
 import { Agent } from "@opencode-ai/schema/agent"
 import { Model } from "@opencode-ai/schema/model"
 import { Task } from "@opencode-ai/schema/task"
-import { NonNegativeInt, PositiveInt } from "@opencode-ai/schema/schema"
+import { AbsolutePath, NonNegativeInt, PositiveInt } from "@opencode-ai/schema/schema"
 import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/unstable/httpapi"
 import { ConflictError, InvalidRequestError, TaskNotFoundError } from "../errors"
@@ -58,6 +58,7 @@ const TaskPayloadFields = {
 const TaskUpdatePayloadFields = {
   name: Schema.optional(Schema.String),
   description: Schema.optional(NullableString),
+  directory: Schema.optional(AbsolutePath),
   cron: Schema.optional(Schema.String),
   timezone: Schema.optional(NullableString),
   agent: Schema.optional(Schema.NullOr(Agent.ID)),

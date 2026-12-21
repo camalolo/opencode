@@ -856,6 +856,7 @@ export function make(options: ClientOptions) {
             body: {
               name: input["name"],
               description: input["description"],
+              directory: input["directory"],
               cron: input["cron"],
               timezone: input["timezone"],
               agent: input["agent"],
