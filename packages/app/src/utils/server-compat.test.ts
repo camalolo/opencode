@@ -4,7 +4,7 @@ import { createCompatibleApi } from "./server-compat"
 
 function setup(
   protocol: "v1" | "v2" | Promise<"v1" | "v2">,
-  responses?: { vcs?: { branch: string; default_branch: string } },
+  responses?: { vcs?: { branch: string; default_branch: string }; session?: Record<string, unknown> },
 ) {
   const requests: Request[] = []
   const fetcher = Object.assign(
@@ -37,6 +37,8 @@ function setup(
       }
       if (request.method === "GET" && new URL(request.url).pathname === "/vcs")
         return Response.json(responses?.vcs ?? {})
+      if (request.method === "GET" && new URL(request.url).pathname === "/session/ses_1" && responses?.session)
+        return Response.json(responses.session)
       if (request.method === "GET") return Response.json([])
       return new Response(undefined, { status: 204 })
     },
@@ -65,6 +67,23 @@ describe("createCompatibleApi", () => {
     expect(await requests[0]!.json()).toMatchObject({ time: { archived: expect.any(Number) } })
   })
   */
+
+  test("preserves unattended on V1 session reads", async () => {
+    const { api } = setup("v1", {
+      session: {
+        id: "ses_1",
+        slug: "ses_1",
+        projectID: "project",
+        directory: "/repo",
+        title: "Session",
+        version: "1",
+        time: { created: 1, updated: 1 },
+        unattended: true,
+      },
+    })
+    const session = await api.session.get({ sessionID: "ses_1" })
+    expect((session as { unattended?: boolean }).unattended).toBe(true)
+  })
 
   test("converts current prompts to the V1 prompt contract", async () => {
     const { api, requests } = setup("v1")

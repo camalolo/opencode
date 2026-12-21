@@ -58,8 +58,10 @@ function mime(uri: string) {
   return match?.[1] ?? "application/octet-stream"
 }
 
+type SessionInfoWithUnattended = SessionInfo & { unattended?: boolean }
+
 function sessionInfo(session: Session): SessionInfo {
-  return {
+  const info: SessionInfoWithUnattended = {
     id: session.id,
     parentID: session.parentID,
     projectID: session.projectID,
@@ -75,12 +77,14 @@ function sessionInfo(session: Session): SessionInfo {
     title: session.title,
     location: { directory: session.directory, workspaceID: session.workspaceID },
     subpath: session.path,
+    unattended: session.unattended,
     revert: session.revert && {
       messageID: session.revert.messageID,
       partID: session.revert.partID,
       snapshot: session.revert.snapshot,
     },
   }
+  return info
 }
 
 export function createCompatibleApi(input: CompatibleInput): CompatibleApi {
