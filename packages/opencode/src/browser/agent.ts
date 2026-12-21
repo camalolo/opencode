@@ -225,21 +225,7 @@ export async function run(tool: string, args: any, sessionID: string): Promise<{
   switch (tool) {
     case "get_tabs": {
       const data = await BrowserDaemon.command("tab_list", {})
-      const tabs = Array.isArray(data?.tabs) ? data.tabs : []
-      return {
-        content: JSON.stringify(
-          tabs.map((tab: any) => ({
-            tabId: String(tab.tabId),
-            url: tab.url,
-            title: tab.title,
-            active: tab.active,
-            targetId: tab.targetId ?? undefined,
-            label: tab.label || undefined,
-          })),
-          null,
-          2,
-        ),
-      }
+      return { content: JSON.stringify(BrowserDaemon.parseTabList(data), null, 2) }
     }
     case "list_downloads":
       return { content: JSON.stringify({ downloads: BrowserDownloads.listDownloads() }, null, 2) }
@@ -249,20 +235,18 @@ export async function run(tool: string, args: any, sessionID: string): Promise<{
       const active = args.active
       let previousActive: string | null = null
       if (active === false) {
-        const list = await BrowserDaemon.command("tab_list", {})
-        const tabs = Array.isArray(list?.tabs) ? list.tabs : []
-        previousActive = tabs.find((tab: any) => tab.active)?.tabId ?? null
+        const tabs = BrowserDaemon.parseTabList(await BrowserDaemon.command("tab_list", {}))
+        previousActive = tabs.find((tab) => tab.active)?.tabId ?? null
       }
       const created = await BrowserDaemon.command("tab_new", {})
       if (args.url) await BrowserDaemon.command("navigate", { url: args.url })
       if (active === false && previousActive !== null) await BrowserDaemon.command("tab_switch", { tabId: previousActive })
-      if (created?.tabId == null) throw new Error(`Could not tell which tab was opened: ${JSON.stringify(created)}`)
-      return { content: { tabId: String(created.tabId), url: args.url, active: active !== false } }
+      return { content: { tabId: BrowserDaemon.parseTabRef("tab_new", created), url: args.url, active: active !== false } }
     }
     case "close_tab": {
       const ref = tabRef(args.tabId)
       const result = await BrowserDaemon.command("tab_close", ref === null ? {} : { tabId: ref })
-      return { content: { tabId: result?.tabId ?? ref, closed: result?.closed === true } }
+      return { content: { tabId: tabRef(result?.tabId) ?? ref, closed: result?.closed === true } }
     }
     case "navigate": {
       const launchArgs = launchArgsArg(args.chromeArgs)

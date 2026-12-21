@@ -27,6 +27,56 @@ const TAB_STALE_MS = 60 * 60 * 1000
 // orphan sweep can never hit a real Chrome / Chromium / Electron install.
 const CHROMIUM_PATTERN = /ms-playwright[/\\]chromium|chrome-headless-shell/
 
+// The daemon's tab contract: stable string refs (`t1`, `t2`, …) returned as
+// `tabId` and accepted as `tabId` in requests. Parsing validates it so a
+// daemon protocol change fails loudly at the first call instead of silently
+// dropping fields — the port shipped the old 0.4.x index protocol against
+// 0.37.1 and get_tabs/open_tab lost their ids because JSON.stringify drops
+// undefined.
+export type DaemonTab = {
+  tabId: string
+  url: string
+  title: string
+  active: boolean
+  targetId: string | null
+  label: string | null
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object"
+}
+
+function tabContractError(action: string, detail: string, found: unknown): never {
+  throw new Error(`agent-browser ${action} response violates the tab contract (${detail}): ${JSON.stringify(found) ?? String(found)}`)
+}
+
+export function parseTabList(data: unknown): DaemonTab[] {
+  const tabs = isRecord(data) ? data.tabs : undefined
+  if (!Array.isArray(tabs)) tabContractError("tab_list", "missing tabs array", tabs)
+  return tabs.map((entry) => parseTab(entry))
+}
+
+// `tab_new` answers with the created tab's object; its `tabId` is the handle
+// every other tab command takes.
+export function parseTabRef(action: string, data: unknown): string {
+  const tabId = isRecord(data) ? data.tabId : undefined
+  if (typeof tabId !== "string" || tabId.length === 0) tabContractError(action, "missing tabId", tabId)
+  return tabId
+}
+
+function parseTab(entry: unknown): DaemonTab {
+  if (!isRecord(entry)) tabContractError("tab_list", "entry is not an object", entry)
+  if (typeof entry.url !== "string") tabContractError("tab_list", "missing url", entry.url)
+  return {
+    tabId: parseTabRef("tab_list", entry),
+    url: entry.url,
+    title: typeof entry.title === "string" ? entry.title : "",
+    active: entry.active === true,
+    targetId: typeof entry.targetId === "string" ? entry.targetId : null,
+    label: typeof entry.label === "string" && entry.label.length > 0 ? entry.label : null,
+  }
+}
+
 const instanceId = Math.random().toString(36).slice(2)
 
 let socket: net.Socket | null = null
@@ -512,8 +562,7 @@ function chromiumProcs(): { pid: number; ppid: number }[] {
 const tabAccess = new Map<string, { first: number; last: number }>()
 
 async function sweepTabs(): Promise<void> {
-  const data = await command("tab_list", {})
-  const tabs: { tabId: string; url: string; title: string; active: boolean }[] = Array.isArray(data?.tabs) ? data.tabs : []
+  const tabs = parseTabList(await command("tab_list", {}))
   if (tabs.length === 0) {
     tabAccess.clear()
     return
