@@ -382,6 +382,12 @@ export const toModelMessagesEffect = Effect.fnUntraced(function* (
           })
         }
       }
+      if (msg.info.summary) {
+        const footer = `\n\nSession ID: ${msg.info.sessionID} (read_session reads this session by default; pass session_id "current" to be explicit).`
+        const last = assistantMessage.parts.findLast((part) => part.type === "text")
+        if (last?.type === "text") last.text += footer
+        else assistantMessage.parts.push({ type: "text", text: footer.trimStart() })
+      }
       if (assistantMessage.parts.length > 0) {
         result.push(assistantMessage)
         // Inject pending media as a user message for providers that don't support

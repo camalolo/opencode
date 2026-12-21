@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, ne, or, sql, type SQL } from "drizzle-orm"
+import { and, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm"
 import { Effect, Schema } from "effect"
 import { Database } from "@opencode-ai/core/database/database"
 import { SearchDatabase } from "@opencode-ai/core/database/search-database"
@@ -21,7 +21,8 @@ export const Parameters = Schema.Struct({
     description: "Match case exactly. Defaults to false.",
   }),
   session_id: Schema.optional(Schema.String).annotate({
-    description: "Only search this session, for example to look deeper after a first search.",
+    description:
+      'Only search this session, for example to look deeper after a first search. Pass "current" for the current session.',
   }),
   scope: Schema.optional(Schema.Literals(["project", "global"])).annotate({
     description: '"project" (default) searches sessions of the current project, "global" searches every session.',
@@ -61,7 +62,9 @@ export const SearchSessionsTool = Tool.define(
           const caseSensitive = params.case_sensitive ?? false
           const regex = params.regex ?? false
           const sources = params.sources?.length ? new Set<Source>(params.sources) : undefined
-          const sessionID = params.session_id ? SessionID.make(params.session_id) : undefined
+          const requested = params.session_id?.trim()
+          const sessionID =
+            requested === "current" ? ctx.sessionID : requested ? SessionID.make(requested) : undefined
           const scope = params.scope ?? "project"
           const instance = yield* InstanceState.context
           const match = matcher(query, regex, caseSensitive)
@@ -90,13 +93,13 @@ export const SearchSessionsTool = Tool.define(
           let hits: Map<string, { label: string; time: number; snippet: string }[]>
           let scanned: number
           if (fts) {
-            // An explicit session_id may target the current session; otherwise skip it.
+            // An explicit session_id narrows the search to that session,
+            // including the current one.
             const conditions: SQL[] = [sql`part_search MATCH ${fts}`]
             if (sessionID) {
               conditions.push(sql`s.session_id = ${sessionID}`)
-            } else {
-              conditions.push(sql`s.session_id <> ${ctx.sessionID}`)
-              if (scope === "project") conditions.push(sql`s.project_id = ${instance.project.id}`)
+            } else if (scope === "project") {
+              conditions.push(sql`s.project_id = ${instance.project.id}`)
             }
             if (sources)
               conditions.push(sql`s.source IN (${sql.join([...sources].map((item) => sql`${item}`), sql`, `)})`)
@@ -135,22 +138,19 @@ export const SearchSessionsTool = Tool.define(
               )!,
             ]
             if (sessionID) filters.push(eq(PartTable.session_id, sessionID))
-            else {
-              filters.push(ne(PartTable.session_id, ctx.sessionID))
-              if (scope === "project")
-                filters.push(
-                  // Keeping the project as an IN subquery lets SQLite drive the
-                  // scan from the project's own parts instead of reading every
-                  // stored transcript on the machine.
-                  inArray(
-                    PartTable.session_id,
-                    db
-                      .select({ id: SessionTable.id })
-                      .from(SessionTable)
-                      .where(eq(SessionTable.project_id, instance.project.id)),
-                  ),
-                )
-            }
+            else if (scope === "project")
+              filters.push(
+                // Keeping the project as an IN subquery lets SQLite drive the
+                // scan from the project's own parts instead of reading every
+                // stored transcript on the machine.
+                inArray(
+                  PartTable.session_id,
+                  db
+                    .select({ id: SessionTable.id })
+                    .from(SessionTable)
+                    .where(eq(SessionTable.project_id, instance.project.id)),
+                ),
+              )
 
             // The LIKE prefilter runs inside SQLite and rowid DESC walks newest
             // parts first, so the planner stops scanning once the candidate
@@ -195,10 +195,7 @@ export const SearchSessionsTool = Tool.define(
 
           const sessionFilters: SQL[] = []
           if (sessionID) sessionFilters.push(eq(SessionTable.id, sessionID))
-          else {
-            sessionFilters.push(ne(SessionTable.id, ctx.sessionID))
-            if (scope === "project") sessionFilters.push(eq(SessionTable.project_id, instance.project.id))
-          }
+          else if (scope === "project") sessionFilters.push(eq(SessionTable.project_id, instance.project.id))
           const summaries = yield* db
             .select({
               id: SessionTable.id,
@@ -207,7 +204,7 @@ export const SearchSessionsTool = Tool.define(
               time_updated: SessionTable.time_updated,
             })
             .from(SessionTable)
-            .where(and(...sessionFilters))
+            .where(sessionFilters.length ? and(...sessionFilters) : undefined)
             .orderBy(desc(SessionTable.time_updated))
             .limit(SESSION_LIMIT)
             .all()
@@ -238,7 +235,7 @@ export const SearchSessionsTool = Tool.define(
           const lines: string[] = []
           if (shown.length === 0)
             lines.push(
-              `No matches for ${JSON.stringify(query)} (${scope} scope, ${scanned} transcript parts scanned).`,
+              `No matches for ${JSON.stringify(query)} (${scope} scope, ${scanned} candidate transcript parts, including the current session).`,
             )
           else {
             const action = dropped ? `Showing ${count} of ${total} matches` : `Found ${count} matches`
@@ -248,7 +245,7 @@ export const SearchSessionsTool = Tool.define(
             for (const group of shown) {
               lines.push(
                 "",
-                `${group.id} · ${group.title}`,
+                `${group.id} · ${group.title}${group.id === ctx.sessionID ? " · current session" : ""}`,
                 `${group.directory} · updated ${timestamp(group.time_updated)}${group.titleMatch ? " · title matched" : ""}`,
               )
               for (const hit of group.hits) lines.push(`  [${hit.label}] ${timestamp(hit.time)} ${hit.snippet}`)

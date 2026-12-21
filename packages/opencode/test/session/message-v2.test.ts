@@ -246,6 +246,34 @@ describe("session.message-v2.toModelMessage", () => {
     ])
   })
 
+  test("marks the session id on a compaction summary", async () => {
+    const summary = { ...assistantInfo("m-summary", "m-user"), summary: true } as SessionV1.Assistant
+    const input: SessionV1.WithParts[] = [
+      {
+        info: summary,
+        parts: [
+          {
+            ...basePart("m-summary", "s1"),
+            type: "text",
+            text: "## Objective\n- continue",
+          },
+        ] as SessionV1.Part[],
+      },
+    ]
+
+    expect(await MessageV2.toModelMessages(input, model)).toStrictEqual([
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: `## Objective\n- continue\n\nSession ID: ${sessionID} (read_session reads this session by default; pass session_id "current" to be explicit).`,
+          },
+        ],
+      },
+    ])
+  })
+
   test("converts user text/file parts and injects compaction/subtask prompts", async () => {
     const messageID = "m-user"
 

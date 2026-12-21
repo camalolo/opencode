@@ -139,6 +139,33 @@ Recent work
     ])
   })
 
+  test("includes the current session id in a compaction checkpoint", () => {
+    const sessionID = SessionV2.ID.make("ses_current")
+    const messages = toLLMMessages(
+      [
+        SessionMessage.Compaction.make({
+          id: id("compaction-session"),
+          type: "compaction",
+          reason: "auto",
+          summary: "Earlier work",
+          recent: "Recent work",
+          time: { created },
+        }),
+      ],
+      model,
+      sessionID,
+    )
+
+    expect(messages[0]?.content).toEqual([
+      {
+        type: "text",
+        text: expect.stringContaining(
+          `Session ID: ${sessionID} (read_session reads this session by default; pass session_id "current" to be explicit).`,
+        ),
+      },
+    ])
+  })
+
   test("replays durable tool media into canonical tool messages without structured base64", () => {
     const messages = toLLMMessages(
       [

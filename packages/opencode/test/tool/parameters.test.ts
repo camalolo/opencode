@@ -235,6 +235,10 @@ describe("tool parameters", () => {
     test("accepts session_id-only", () => {
       expect(parse(ReadSession, { session_id: "ses_test" })).toEqual({ session_id: "ses_test" })
     })
+    test("accepts omitted session_id (current session) and current alias", () => {
+      expect(parse(ReadSession, {})).toEqual({})
+      expect(parse(ReadSession, { session_id: "current" })).toEqual({ session_id: "current" })
+    })
     test("accepts filters", () => {
       const parsed = parse(ReadSession, {
         session_id: "ses_test",
@@ -247,9 +251,6 @@ describe("tool parameters", () => {
       expect(parsed.regex).toBe(true)
       expect(parsed.sources).toEqual(["reasoning", "tools"])
       expect(parsed.after).toBe(5)
-    })
-    test("rejects missing session_id", () => {
-      expect(accepts(ReadSession, {})).toBe(false)
     })
     test("rejects unknown source", () => {
       expect(accepts(ReadSession, { session_id: "ses_test", sources: ["everything"] })).toBe(false)

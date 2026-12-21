@@ -239,16 +239,29 @@ describe("tool.read_session", () => {
     }),
   )
 
-  it.instance("reads the current session when its id is passed", () =>
+  it.instance("defaults to the current session, accepts current, and marks session identity", () =>
     Effect.gen(function* () {
       const session = yield* SessionNs.Service
       const current = yield* session.create({ title: "Current" })
       yield* addMessage(current.id, "user", [text("needle in the current session")])
+      const other = yield* session.create({ title: "Other" })
+      yield* addMessage(other.id, "user", [text("needle in another session")])
       const next: Tool.Context = { ...ctx, sessionID: current.id }
 
-      const result = yield* run({ session_id: current.id }, next)
-      expect(result.metadata.shown).toBe(1)
-      expect(result.output).toContain("needle in the current session")
+      const byDefault = yield* run({}, next)
+      expect(byDefault.metadata).toMatchObject({ session: current.id, shown: 1, current: true })
+      expect(byDefault.output).toContain(`${current.id} · Current · current session`)
+
+      const byAlias = yield* run({ session_id: "current" }, next)
+      expect(byAlias.metadata.session).toBe(current.id)
+      expect(byAlias.output).toContain(`${current.id} · Current · current session`)
+
+      const byID = yield* run({ session_id: current.id }, next)
+      expect(byID.metadata.current).toBe(true)
+
+      const otherRead = yield* run({ session_id: other.id }, next)
+      expect(otherRead.metadata).toMatchObject({ session: other.id, current: false })
+      expect(otherRead.output).toContain(`${other.id} · Other · other session (not the current session)`)
     }),
   )
 
@@ -262,6 +275,9 @@ describe("tool.read_session", () => {
       yield* addMessage(past.id, "user", [text("content")])
       const empty = yield* run({ session_id: past.id, query: "  " }).pipe(Effect.exit)
       expect(empty._tag).toBe("Failure")
+
+      const blank = yield* run({ session_id: "  " }).pipe(Effect.exit)
+      expect(blank._tag).toBe("Failure")
     }),
   )
 

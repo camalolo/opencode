@@ -1,5 +1,6 @@
 - Read the full transcript of one session on this machine as clean plain text
-- Use it after search_sessions to read a matched session's turns in full, or with the current session's id to recover verbatim context after compaction
+- `session_id` defaults to the current session (or pass `"current"`), so it recovers verbatim context after compaction; pass another session's id from search_sessions to read that session
+- The header marks `current session` or `other session (not the current session)` so a parallel session is not mistaken for your own history
 - One `[turn N · role · time]` header per message; the lines below a header are that message's verbatim content
 - `query` (optionally regex) limits the output to turns containing the text; `sources` adds reasoning or tool calls/outputs (default is user and assistant text only)
 - Long transcripts are paged: re-run with `after` set to the next turn number the output reports

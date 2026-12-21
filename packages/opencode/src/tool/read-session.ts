@@ -8,8 +8,9 @@ import DESCRIPTION from "./read-session.txt"
 import * as Tool from "./tool"
 
 export const Parameters = Schema.Struct({
-  session_id: Schema.String.annotate({
-    description: "Session to read, for example an id from search_sessions results. The current session's id is allowed.",
+  session_id: Schema.optional(Schema.String).annotate({
+    description:
+      'Session to read: an id from search_sessions results, or omit it (or pass "current") to read the current session.',
   }),
   query: Schema.optional(Schema.String).annotate({
     description:
@@ -48,9 +49,13 @@ export const ReadSessionTool = Tool.define(
     return {
       description: DESCRIPTION,
       parameters: Parameters,
-      execute: (params: Schema.Schema.Type<typeof Parameters>) =>
+      execute: (params: Schema.Schema.Type<typeof Parameters>, ctx: Tool.Context) =>
         Effect.gen(function* () {
-          const sessionID = SessionID.make(params.session_id)
+          const requested = params.session_id?.trim()
+          if (params.session_id !== undefined && !requested)
+            throw new Error("session_id must not be empty when provided")
+          const sessionID = !requested || requested === "current" ? ctx.sessionID : SessionID.make(requested)
+          const isCurrent = sessionID === ctx.sessionID
           const query = params.query?.trim()
           if (params.query && !query) throw new Error("query must not be empty when provided")
           const sources = new Set<Source>(params.sources?.length ? params.sources : DEFAULT_SOURCES)
@@ -70,7 +75,9 @@ export const ReadSessionTool = Tool.define(
             .get()
             .pipe(Effect.orDie)
           if (!summary)
-            throw new Error(`Session not found: ${params.session_id}. Run search_sessions to find session ids.`)
+            throw new Error(
+              `Session not found: ${requested ?? "current"}. Run search_sessions to find session ids, or omit session_id for the current session.`,
+            )
 
           const messages = yield* db
             .select({
@@ -113,7 +120,7 @@ export const ReadSessionTool = Tool.define(
           const matched = match ? inWindow.filter((turn) => match(content(turn))) : inWindow
 
           const lines: string[] = [
-            `${summary.id} · ${summary.title}`,
+            `${summary.id} · ${summary.title} · ${isCurrent ? "current session" : "other session (not the current session)"}`,
             `${summary.directory} · updated ${timestamp(summary.time_updated)}`,
             `Each [turn N · role · time] header starts one message and the lines below it are its content. ` +
               `Turn numbers count every message in the session. ` +
@@ -170,7 +177,7 @@ export const ReadSessionTool = Tool.define(
 
           return {
             title: summary.title,
-            metadata: { session: summary.id, turns: turns.length, shown: shownCount },
+            metadata: { session: summary.id, turns: turns.length, shown: shownCount, current: isCurrent },
             output: lines.join("\n").trimEnd(),
           }
         }).pipe(Effect.orDie),

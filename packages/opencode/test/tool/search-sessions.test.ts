@@ -233,20 +233,25 @@ describe("tool.search_sessions", () => {
     }),
   )
 
-  it.instance("skips the current session unless it is named", () =>
+  it.instance("includes the current session and labels it", () =>
     Effect.gen(function* () {
       const session = yield* SessionNs.Service
       const current = yield* session.create({ title: "Current" })
       yield* addMessage(current.id, "user", [text("needle only in the current session")])
+      const other = yield* session.create({ title: "Other" })
+      yield* addMessage(other.id, "user", [text("needle only in the current session too")])
       const next: Tool.Context = { ...ctx, sessionID: current.id }
 
-      const without = yield* run({ query: "needle only in the current session" }, next)
-      expect(without.metadata.matches).toBe(0)
-      expect(without.output).toContain("No matches")
+      const result = yield* run({ query: "needle only in the current session" }, next)
+      expect(result.metadata).toMatchObject({ matches: 2, sessions: 2 })
+      expect(result.output).toContain(current.id)
+      expect(result.output).toContain(`${current.id} · Current · current session`)
+      expect(result.output).toContain(`${other.id} · Other`)
+      expect(result.output).not.toContain(`${other.id} · Other · current session`)
 
-      const withID = yield* run({ query: "needle only in the current session", session_id: current.id }, next)
-      expect(withID.metadata.matches).toBe(1)
-      expect(withID.output).toContain(current.id)
+      const byAlias = yield* run({ query: "needle only in the current session", session_id: "current" }, next)
+      expect(byAlias.metadata).toMatchObject({ matches: 1, sessions: 1 })
+      expect(byAlias.output).toContain(current.id)
     }),
   )
 
@@ -263,6 +268,7 @@ describe("tool.search_sessions", () => {
       const result = yield* run({ query: "no such text anywhere at all" })
       expect(result.metadata.matches).toBe(0)
       expect(result.output).toContain("No matches")
+      expect(result.output).toContain("including the current session")
     }),
   )
 

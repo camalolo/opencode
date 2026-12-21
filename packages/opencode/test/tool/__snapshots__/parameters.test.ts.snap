@@ -309,7 +309,7 @@ exports[`tool parameters JSON Schema (wire shape) read_session 1`] = `
       "type": "boolean",
     },
     "session_id": {
-      "description": "Session to read, for example an id from search_sessions results. The current session's id is allowed.",
+      "description": "Session to read: an id from search_sessions results, or omit it (or pass "current") to read the current session.",
       "type": "string",
     },
     "sources": {
@@ -326,9 +326,6 @@ exports[`tool parameters JSON Schema (wire shape) read_session 1`] = `
       "type": "array",
     },
   },
-  "required": [
-    "session_id",
-  ],
   "type": "object",
 }
 `;
@@ -362,7 +359,7 @@ exports[`tool parameters JSON Schema (wire shape) search_sessions 1`] = `
       "type": "string",
     },
     "session_id": {
-      "description": "Only search this session, for example to look deeper after a first search.",
+      "description": "Only search this session, for example to look deeper after a first search. Pass "current" for the current session.",
       "type": "string",
     },
     "sources": {
