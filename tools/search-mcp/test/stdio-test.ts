@@ -11,8 +11,8 @@
 //
 // Exit code 0 = all pass.
 
-import { mkdtempSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 
 const REPO = import.meta.dir + "/.."
@@ -143,12 +143,16 @@ async function main() {
     )
     ok((ej?.results?.[0]?.content ?? "").length > 200, `scrape: ${ej?.results?.[0]?.content?.length ?? 0} bytes from ${ej?.results?.[0]?.url}`)
 
-    // forced tavily still works
-    const ft = await a.request("tools/call", {
-      name: "search",
-      arguments: { query: "opencode documentation", provider: "tavily" },
-    })
-    ok(!ft.result?.isError && payload(ft)?.provider === "tavily", "forced tavily: works")
+    // forced tavily still works when a tavily key is configured
+    if (process.env.TAVILY_API_KEY?.trim() || existsSync(join(homedir(), ".tavily"))) {
+      const ft = await a.request("tools/call", {
+        name: "search",
+        arguments: { query: "opencode documentation", provider: "tavily" },
+      })
+      ok(!ft.result?.isError && payload(ft)?.provider === "tavily", "forced tavily: works")
+    } else {
+      console.log("SKIP  forced tavily: works (no TAVILY_API_KEY or ~/.tavily)")
+    }
 
     const uk = await a.request("tools/call", { name: "no_such_tool", arguments: {} })
     ok(uk.result?.isError === true, "unknown tool: isError=true")
