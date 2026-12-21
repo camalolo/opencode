@@ -61,7 +61,7 @@ describe("LegacyAuthPlugin", () => {
       JSON.stringify({
         camalolo: { type: "api", key: "legacy-key", metadata: { region: "us" } },
         openai: { type: "api", key: "openai-key" },
-        "websearch-exa": { type: "api", key: "search-key" },
+        "custom-integration": { type: "api", key: "search-key" },
         anthropic: { type: "oauth", refresh: "refresh", access: "access", expires: 1 },
       }),
       () =>
@@ -80,7 +80,7 @@ describe("LegacyAuthPlugin", () => {
           const openai = yield* credentials.list(Integration.ID.make("openai"))
           expect(openai[0]?.value).toEqual({ type: "key", key: "openai-key" })
 
-          expect(yield* credentials.list(Integration.ID.make("websearch-exa"))).toEqual([])
+          expect(yield* credentials.list(Integration.ID.make("custom-integration"))).toEqual([])
           expect(yield* credentials.list(Integration.ID.make("anthropic"))).toEqual([])
         }),
     ),

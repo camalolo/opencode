@@ -213,7 +213,6 @@ export function translationConfig(agent: string, model: string, targets: string[
           glob: "allow" as const,
           grep: "allow" as const,
           webfetch: "allow" as const,
-          websearch: "allow" as const,
           edit: Object.fromEntries([["*", "deny"], ...targets.map((target) => [target, "allow"])]),
         },
       },

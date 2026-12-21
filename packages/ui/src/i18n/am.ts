@@ -142,8 +142,6 @@ export const dict: Record<string, string> = {
   "ui.tool.grep": "Grep",
   "ui.tool.task": "ተግባር",
   "ui.tool.webfetch": "Webfetch",
-  "ui.tool.websearch": "ድር ፍለጋ",
-  "ui.tool.websearch.provider": "{{provider}}ድር ፍለጋ",
   "ui.tool.shell": "ሼል",
   "ui.tool.patch": "Patch",
   "ui.tool.todos": "የሚደረጉ ነገሮች",

@@ -148,8 +148,6 @@ export const dict = {
   "ui.tool.grep": "Grep",
   "ui.tool.task": "Задатак",
   "ui.tool.webfetch": "Webfetch",
-  "ui.tool.websearch": "Веб претрага",
-  "ui.tool.websearch.provider": "{{provider}} Веб претрага",
   "ui.tool.shell": "Shell",
   "ui.tool.patch": "Patch",
   "ui.tool.todos": "То-дос",

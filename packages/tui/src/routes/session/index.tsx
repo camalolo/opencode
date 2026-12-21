@@ -39,7 +39,6 @@ import type {
 } from "@opencode-ai/sdk/v2"
 import { useLocal } from "../../context/local"
 import { Locale } from "../../util/locale"
-import { webSearchProviderLabel } from "../../util/tool-display"
 import { useRenderer, useTerminalDimensions, type JSX } from "@opentui/solid"
 import { useSDK } from "../../context/sdk"
 import { useEditorContext } from "../../context/editor"
@@ -1761,9 +1760,6 @@ function ToolPart(props: { last: boolean; part: ToolPart; message: AssistantMess
         <Match when={display() === "webfetch"}>
           <WebFetch {...toolprops} />
         </Match>
-        <Match when={display() === "websearch"}>
-          <WebSearch {...toolprops} />
-        </Match>
         <Match when={display() === "write"}>
           <Write {...toolprops} />
         </Match>
@@ -2216,15 +2212,6 @@ function WebFetch(props: ToolProps) {
   )
 }
 
-function WebSearch(props: ToolProps) {
-  return (
-    <InlineTool icon="◈" pending="Searching web..." complete={stringValue(props.input.query)} part={props.part}>
-      {webSearchProviderLabel(props.metadata.provider)} "{stringValue(props.input.query)}"{" "}
-      <Show when={numberValue(props.metadata.numResults)}>({numberValue(props.metadata.numResults)} results)</Show>
-    </InlineTool>
-  )
-}
-
 function Task(props: ToolProps) {
   const { theme } = useTheme()
   const { navigate } = useRoute()
@@ -2648,7 +2635,6 @@ const toolDisplays = new Set([
   "read",
   "grep",
   "webfetch",
-  "websearch",
   "write",
   "edit",
   "task",

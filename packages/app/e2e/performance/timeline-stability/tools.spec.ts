@@ -23,15 +23,14 @@ test.describe("timeline tool state stability", () => {
   test("moves lightweight tools through pending, running, and completed without replacing rows", async ({
     page,
   }, testInfo) => {
-    const ids = ["webfetch", "websearch", "task", "skill", "custom"] as const
+    const ids = ["webfetch", "task", "skill", "custom"] as const
     const inputs = {
       webfetch: { url: "https://example.com/docs" },
-      websearch: { query: "timeline stability" },
       task: { description: "Inspect timeline", subagent_type: "explore" },
       skill: { name: "stability" },
       custom: { target: "timeline", depth: 2 },
     }
-    const names = { webfetch: "webfetch", websearch: "websearch", task: "task", skill: "skill", custom: "mcp_probe" }
+    const names = { webfetch: "webfetch", task: "task", skill: "skill", custom: "mcp_probe" }
     const questionID = "prt_state_question"
     const todoID = "prt_state_todo"
     const initial = [
@@ -51,34 +50,26 @@ test.describe("timeline tool state stability", () => {
     await expect(page.locator(`[data-timeline-part-id="${questionID}"]`)).toHaveCount(0)
     await expect(page.locator(`[data-timeline-part-id="${todoID}"]`)).toHaveCount(0)
 
-    const regionIDs = [
-      "prt_state_webfetch",
-      "prt_state_websearch",
-      "prt_state_task",
-      "prt_state_skill",
-      "prt_state_custom",
-    ] as const
+    const regionIDs = ["prt_state_webfetch", "prt_state_task", "prt_state_skill", "prt_state_custom"] as const
     const regions = defineVisualRegions({
       prt_state_webfetch: toolRegion(regionIDs[0]),
-      prt_state_websearch: toolRegion(regionIDs[1]),
-      prt_state_task: toolRegion(regionIDs[2]),
-      prt_state_skill: toolRegion(regionIDs[3]),
-      prt_state_custom: toolRegion(regionIDs[4]),
+      prt_state_task: toolRegion(regionIDs[1]),
+      prt_state_skill: toolRegion(regionIDs[2]),
+      prt_state_custom: toolRegion(regionIDs[3]),
     })
     await startVisualProbe(page, regions)
     for (const [index, id] of ids.entries()) {
       await timeline.send(
         partUpdated(toolPart(`prt_state_${id}`, names[id], "running", inputs[id])),
-        [80, 240, 100, 360, 140][index],
+        [80, 240, 100, 360][index],
       )
     }
-    for (const [index, id] of ["skill", "webfetch", "custom", "task", "websearch"].entries()) {
+    for (const [index, id] of ["skill", "webfetch", "custom", "task"].entries()) {
       const key = id as (typeof ids)[number]
-      const metadata = key === "task" ? { sessionId: childID } : key === "websearch" ? { provider: "exa" } : {}
-      const output = key === "websearch" ? "Result https://example.com/result" : "Completed"
+      const metadata = key === "task" ? { sessionId: childID } : {}
       await timeline.send(
-        partUpdated(toolPart(`prt_state_${key}`, names[key], "completed", inputs[key], { metadata, output })),
-        [110, 70, 280, 130, 420][index],
+        partUpdated(toolPart(`prt_state_${key}`, names[key], "completed", inputs[key], { metadata, output: "Completed" })),
+        [110, 70, 280, 130][index],
       )
     }
     await timeline.send(
@@ -109,7 +100,6 @@ test.describe("timeline tool state stability", () => {
     await expect(
       page.locator(`a[href$="/session/${childID}"]`, { has: page.locator('[data-component="task-tool-card"]') }),
     ).toBeVisible()
-    await expect(page.getByRole("button", { name: /Exa Web Search/ })).toBeVisible()
   })
 
   test("keeps an expanded mixed context group stable through staggered completion and error", async ({

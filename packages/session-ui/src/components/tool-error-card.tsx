@@ -10,7 +10,6 @@ import { useI18n } from "@opencode-ai/ui/context/i18n"
 export interface ToolErrorCardProps extends Omit<ComponentProps<typeof Card>, "children" | "variant"> {
   tool: string
   error: string
-  title?: string
   defaultOpen?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -30,7 +29,6 @@ export function ToolErrorCard(props: ToolErrorCardProps) {
   const [split, rest] = splitProps(props, [
     "tool",
     "error",
-    "title",
     "defaultOpen",
     "open",
     "onOpenChange",
@@ -43,7 +41,6 @@ export function ToolErrorCard(props: ToolErrorCardProps) {
     props.onOpenChange?.(value)
   }
   const name = createMemo(() => {
-    if (split.title) return split.title
     const map: Record<string, string> = {
       read: "ui.tool.read",
       list: "ui.tool.list",
@@ -51,7 +48,6 @@ export function ToolErrorCard(props: ToolErrorCardProps) {
       grep: "ui.tool.grep",
       task: "ui.tool.task",
       webfetch: "ui.tool.webfetch",
-      websearch: "ui.tool.websearch",
       bash: "ui.tool.shell",
       shell: "ui.tool.shell",
       patch: "ui.tool.patch",

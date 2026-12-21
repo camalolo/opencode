@@ -144,8 +144,6 @@ export const dict = {
   "ui.tool.grep": "Grep",
   "ui.tool.task": "កិច្ចការ",
   "ui.tool.webfetch": "Webfetch",
-  "ui.tool.websearch": "ការស្វែងរកតាមអ៊ីនធឺណិត",
-  "ui.tool.websearch.provider": "{{provider}} ស្វែងរកគេហទំព័រ",
   "ui.tool.shell": "សែល",
   "ui.tool.patch": "បំណះ",
   "ui.tool.todos": "ការងារត្រូវធ្វើ",

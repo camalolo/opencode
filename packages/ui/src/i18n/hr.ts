@@ -148,8 +148,6 @@ export const dict: Record<string, string> = {
   "ui.tool.grep": "Grep",
   "ui.tool.task": "Zadatak",
   "ui.tool.webfetch": "Webfetch",
-  "ui.tool.websearch": "Web pretraživanje",
-  "ui.tool.websearch.provider": "{{provider}} Web pretraživanje",
   "ui.tool.shell": "Ljuska",
   "ui.tool.patch": "Zakrpa",
   "ui.tool.todos": "Obaveze",

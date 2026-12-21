@@ -147,8 +147,6 @@ export const dict: Record<string, string> = {
   "ui.tool.grep": "Grep",
   "ui.tool.task": "Tasca",
   "ui.tool.webfetch": "Webfetch",
-  "ui.tool.websearch": "Cerca web",
-  "ui.tool.websearch.provider": "{{provider}} Cerca web",
   "ui.tool.shell": "Shell",
   "ui.tool.patch": "Pedaç",
   "ui.tool.todos": "Coses pendents",

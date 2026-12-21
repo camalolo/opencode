@@ -642,51 +642,6 @@
   justify-content: center;
 }
 
-[data-component="exa-tool-output"] {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  font-family: var(--font-family-sans);
-  font-size: var(--font-size-base);
-  line-height: var(--line-height-large);
-  color: var(--v2-text-text-muted);
-}
-
-[data-slot="basic-tool-tool-subtitle"].exa-tool-query {
-  display: block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-[data-slot="exa-tool-links"] {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-[data-slot="exa-tool-link"] {
-  display: block;
-  max-width: 100%;
-  font: inherit;
-  line-height: inherit;
-  color: var(--v2-text-text-accent);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-
-  &:hover {
-    color: var(--v2-text-text-accent);
-  }
-
-  &:visited {
-    color: var(--v2-text-text-accent);
-  }
-}
-
 [data-component="todos"] {
   padding: 10px 0 24px 0;
   display: flex;

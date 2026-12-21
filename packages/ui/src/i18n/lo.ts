@@ -143,8 +143,6 @@ export const dict = {
   "ui.tool.grep": "Grep",
   "ui.tool.task": "ວຽກງານ",
   "ui.tool.webfetch": "Webfetch",
-  "ui.tool.websearch": "ຄົ້ນຫາເວັບ",
-  "ui.tool.websearch.provider": "{{provider}} ຄົ້ນຫາເວັບ",
   "ui.tool.shell": "Shell",
   "ui.tool.patch": "Patch",
   "ui.tool.todos": "ລາຍການທີ່ຕ້ອງເຮັດ",

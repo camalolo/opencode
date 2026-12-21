@@ -17,13 +17,6 @@ test.describe("session timeline projection", () => {
       toolPart("prt_03_grep", "grep", "completed", { path: ".", pattern: "value" }),
       toolPart("prt_04_list", "list", "completed", { path: "src" }),
       toolPart("prt_webfetch", "webfetch", "completed", { url: "https://example.com" }),
-      toolPart(
-        "prt_websearch",
-        "websearch",
-        "completed",
-        { query: "timeline stability" },
-        { output: "https://example.com/result" },
-      ),
       toolPart("prt_task", "task", "completed", { description: "Inspect timeline", subagent_type: "explore" }),
       toolPart(
         "prt_bash",
@@ -53,7 +46,6 @@ test.describe("session timeline projection", () => {
     ).toBeVisible()
     for (const id of [
       "prt_webfetch",
-      "prt_websearch",
       "prt_task",
       "prt_bash",
       "prt_edit",
