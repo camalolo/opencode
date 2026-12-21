@@ -158,9 +158,14 @@ const table = sqliteTable("session", {
 - Always run `bun typecheck` from package directories (e.g., `packages/opencode`), never `tsc` directly.
 - On Linux fleet boxes go through `tools/scoped`: from a package dir, `../../tools/scoped bunx tsgo --noEmit` (defaults MemoryMax=4G/MemoryHigh=3G/CPUQuota=150% in a sibling cgroup; options in the script header). Bare runs execute inside `opencode.service`'s cgroup and can stall the live server — see Fleet lessons.
 
+## Linting
+
+- `bun run lint` is root-only: `oxlint` scans the whole repo (~3400 files) and emits thousands of pre-existing warnings — 0 errors is the pass bar, don't chase baseline warnings outside your change.
+- On Linux fleet boxes full lint is multi-GB and bare runs get OOM-killed by the bash tool's 6G scope: run `./tools/scoped --mem 8G --high 6G bun run lint` from the repo root.
+
 ## Verification
 
-- Done means verified: run `bun run lint`, `bun typecheck` from each changed package dir, and the tests covering your change (from the package dir), and report what passed.
+- Done means verified: run `bun run lint` (repo root), `bun typecheck` from each changed package dir, and the tests covering your change (from the package dir), and report what passed.
 - For UI changes, verify in the built-in browser and attach a screenshot as evidence. Never claim a visual fix you have not seen render.
 - If a check fails for reasons outside your change, say so explicitly. Never skip, weaken, or delete a check to make it green.
 
