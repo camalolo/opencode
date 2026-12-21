@@ -556,8 +556,11 @@ export function createServerSession(
       pickSessionCacheEvictions({ seen, keep: sessionID, limit: SESSION_CACHE_LIMIT, preserve: protectedSessions() }),
     )
 
-  const usesCurrentMessages = async (sessionID: string) =>
-    (await options?.protocol) !== "v1" || data.info[sessionID]?.unattended === true
+  const usesCurrentMessages = async (sessionID: string) => {
+    if ((await options?.protocol) !== "v1") return true
+    if (!data.info[sessionID]) await resolve(sessionID).catch(() => undefined)
+    return data.info[sessionID]?.unattended === true
+  }
 
   const fetchMessages = async (sessionID: string, limit: number, before?: string, onAttempt?: () => void) => {
     if (messageApi && (await usesCurrentMessages(sessionID))) {
