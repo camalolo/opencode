@@ -129,7 +129,8 @@ harness.it.live(
   () =>
     Effect.gen(function* () {
       const db = (yield* Database.Service).db
-      const task = yield* createTask(db)
+      const variant = ModelV2.VariantID.make("high")
+      const task = yield* createTask(db, { model: { id: modelID, providerID, variant } })
       const scheduledAt = 1_700_000_000_000
       const run = yield* ScheduledTask.insertRun(db, { task, scheduledAt })
       const scheduler = yield* TaskScheduler.Service
@@ -151,13 +152,16 @@ harness.it.live(
       expect(harness.creates[0]).toMatchObject({
         title: `nightly - ${new Date(scheduledAt).toISOString()}`,
         agent: "build",
-        model: { id: modelID, providerID },
+        model: { id: modelID, providerID, variant },
         unattended: true,
       })
       expect(harness.prompts).toHaveLength(1)
       expect(harness.prompts[0]).toMatchObject({
         sessionID: SessionID.make("ses_task_1"),
         messageID: MessageID.make(`msg_task_${run.id}`),
+        agent: "build",
+        model: { providerID, modelID },
+        variant,
         parts: [{ type: "text", text: "summarize the inbox" }],
       })
       expect(harness.provides).toEqual([{ directory }])

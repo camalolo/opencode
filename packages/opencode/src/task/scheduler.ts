@@ -92,6 +92,11 @@ const layer = Layer.effect(
           return yield* prompt.prompt({
             sessionID: info.id,
             messageID: MessageID.make(`msg_task_${run.id}`),
+            ...(task.agent === undefined ? {} : { agent: task.agent }),
+            ...(task.model === undefined
+              ? {}
+              : { model: { providerID: task.model.providerID, modelID: task.model.id } }),
+            ...(task.model?.variant === undefined ? {} : { variant: task.model.variant }),
             parts: [{ type: "text", text: task.prompt }],
           })
         }),
