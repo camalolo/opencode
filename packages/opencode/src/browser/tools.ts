@@ -17,6 +17,9 @@ const OptionalString = Schema.String.pipe(Schema.optional)
 const OptionalNumber = Schema.Number.pipe(Schema.optional)
 const OptionalBoolean = Schema.Boolean.pipe(Schema.optional)
 
+const tabId = Schema.String.annotate({
+  description: "Tab id from browser_get_tabs or browser_open_tab.",
+})
 const tab = Schema.String.annotate({
   description: "Tab id from browser_get_tabs or browser_open_tab. Omit to act on the active tab.",
 })
@@ -120,16 +123,16 @@ export const ErrorsParameters = Schema.Struct({
   clear: OptionalBoolean,
 })
 export const ClaimTabParameters = Schema.Struct({
-  tabId: Schema.Number,
+  tabId,
   force: OptionalBoolean,
 })
-export const ReleaseTabParameters = Schema.Struct({ tabId: Schema.Number })
+export const ReleaseTabParameters = Schema.Struct({ tabId })
 export const OpenTabParameters = Schema.Struct({
   url: OptionalString,
   active: OptionalBoolean,
   ...chromeArgs,
 })
-export const CloseTabParameters = Schema.Struct({ tabId: OptionalNumber })
+export const CloseTabParameters = Schema.Struct({ tabId: tab })
 export const EmptyParameters = Schema.Struct({})
 export const CommandParameters = Schema.Struct({
   commands: Schema.String.annotate({
@@ -373,7 +376,7 @@ export const CdpTool = Tool.define(
 export const OpenTabTool = Tool.define(
   "browser_open_tab",
   Effect.succeed({
-    description: "Open a new browser tab",
+    description: "Open a new browser tab; the response includes the new tab's tabId",
     parameters: OpenTabParameters,
     execute: (params: Schema.Schema.Type<typeof OpenTabParameters>, ctx: Tool.Context): Effect.Effect<Result> =>
       run(async () => {
@@ -399,7 +402,8 @@ export const CloseTabTool = Tool.define(
 export const GetTabsTool = Tool.define(
   "browser_get_tabs",
   Effect.succeed({
-    description: "List all open browser tabs",
+    description:
+      "List all open browser tabs with their tabId. Pass a tabId to other browser tools to target that tab, or omit tabId there to act on the active tab.",
     parameters: EmptyParameters,
     execute: (_params: Schema.Schema.Type<typeof EmptyParameters>, _ctx: Tool.Context): Effect.Effect<Result> =>
       run(async () => {

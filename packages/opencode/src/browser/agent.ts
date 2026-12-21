@@ -10,25 +10,26 @@ import { BrowserMcp } from "./browsermcp"
 import { BrowserScripts } from "./scripts"
 
 // Tab ownership lives in this process: one daemon per server, one opencode
-// server process per server, so a Map is the whole registry.
-const claims = new Map<number, string>()
+// server process per server, so a Map is the whole registry. Tab ids are the
+// daemon's stable string refs (`t1`, `t2`, …) or the browsermcp numeric id.
+const claims = new Map<string, string>()
 
-export function listClaims(): { tabId: number; owner: string }[] {
+export function listClaims(): { tabId: string; owner: string }[] {
   return [...claims.entries()].map(([tabId, owner]) => ({ tabId, owner }))
 }
 
 export function claimTab(
-  tabId: number,
+  tabId: string,
   owner: string,
   force?: boolean,
-): { tabId: number; owner: string } | { tabId: number; owner: string; conflict: true } {
+): { tabId: string; owner: string } | { tabId: string; owner: string; conflict: true } {
   const current = claims.get(tabId)
   if (current && current !== owner && !force) return { tabId, owner: current, conflict: true }
   claims.set(tabId, owner)
   return { tabId, owner }
 }
 
-export function releaseTab(tabId: number, owner?: string): { tabId: number; released: boolean } {
+export function releaseTab(tabId: string, owner?: string): { tabId: string; released: boolean } {
   const current = claims.get(tabId)
   if (!current) return { tabId, released: false }
   if (owner && current !== owner) return { tabId, released: false }
@@ -44,6 +45,12 @@ function stringArg(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined
 }
 
+function tabRef(value: unknown): string | null {
+  if (typeof value === "number" && Number.isFinite(value)) return String(value)
+  if (typeof value === "string" && value.trim().length > 0) return value.trim()
+  return null
+}
+
 // Absent chromeArgs leaves the stored launch config alone; an empty array
 // clears it (the daemon relaunches without flags on the next launch).
 function launchArgsArg(value: unknown): string[] | null | undefined {
@@ -53,9 +60,9 @@ function launchArgsArg(value: unknown): string[] | null | undefined {
 }
 
 async function withTab(tabId: unknown, action: () => Promise<{ content: string | object }>): Promise<{ content: string | object }> {
-  const index = numberArg(tabId)
-  if (index === null) return await action()
-  await BrowserDaemon.command("tab_switch", { index })
+  const ref = tabRef(tabId)
+  if (ref === null) return await action()
+  await BrowserDaemon.command("tab_switch", { tabId: ref })
   return await action()
 }
 
@@ -221,7 +228,14 @@ export async function run(tool: string, args: any, sessionID: string): Promise<{
       const tabs = Array.isArray(data?.tabs) ? data.tabs : []
       return {
         content: JSON.stringify(
-          tabs.map((tab: any) => ({ id: tab.index, url: tab.url, title: tab.title, active: tab.active, windowId: tab.windowId ?? 0 })),
+          tabs.map((tab: any) => ({
+            tabId: String(tab.tabId),
+            url: tab.url,
+            title: tab.title,
+            active: tab.active,
+            targetId: tab.targetId ?? undefined,
+            label: tab.label || undefined,
+          })),
           null,
           2,
         ),
@@ -233,23 +247,22 @@ export async function run(tool: string, args: any, sessionID: string): Promise<{
       const launchArgs = launchArgsArg(args.chromeArgs)
       if (launchArgs !== undefined) BrowserDaemon.setLaunchArgs(launchArgs)
       const active = args.active
-      let previousActive: number | null = null
+      let previousActive: string | null = null
       if (active === false) {
         const list = await BrowserDaemon.command("tab_list", {})
-        if (Number.isFinite(list?.active)) previousActive = Number(list.active)
+        const tabs = Array.isArray(list?.tabs) ? list.tabs : []
+        previousActive = tabs.find((tab: any) => tab.active)?.tabId ?? null
       }
       const created = await BrowserDaemon.command("tab_new", {})
       if (args.url) await BrowserDaemon.command("navigate", { url: args.url })
-      if (active === false && previousActive !== null) await BrowserDaemon.command("tab_switch", { index: previousActive })
-      return { content: { tabId: created.index, url: args.url, active: active !== false } }
+      if (active === false && previousActive !== null) await BrowserDaemon.command("tab_switch", { tabId: previousActive })
+      if (created?.tabId == null) throw new Error(`Could not tell which tab was opened: ${JSON.stringify(created)}`)
+      return { content: { tabId: String(created.tabId), url: args.url, active: active !== false } }
     }
     case "close_tab": {
-      const payload: Record<string, unknown> = {}
-      const index = numberArg(args.tabId)
-      if (index !== null) payload.index = index
-      const result = await BrowserDaemon.command("tab_close", payload)
-      const closed = Number.isFinite(result?.closed) ? Number(result.closed) : args.tabId
-      return { content: { tabId: closed, remaining: result?.remaining } }
+      const ref = tabRef(args.tabId)
+      const result = await BrowserDaemon.command("tab_close", ref === null ? {} : { tabId: ref })
+      return { content: { tabId: result?.tabId ?? ref, closed: result?.closed === true } }
     }
     case "navigate": {
       const launchArgs = launchArgsArg(args.chromeArgs)

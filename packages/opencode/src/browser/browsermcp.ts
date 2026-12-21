@@ -147,9 +147,14 @@ export async function run(tool: string, args: any, _sessionID: string): Promise<
   }
 }
 
-async function listTabs(): Promise<{ id: number; url: string; title: string; active: boolean }[]> {
+async function listTabs(): Promise<{ tabId: string; url: string; title: string; active: boolean }[]> {
   const { text } = await call("tab list")
-  return BrowserDsl.parseTabs(BrowserDsl.printed(text)).map((tab) => ({ id: tab.id, url: tab.url, title: tab.title, active: tab.active }))
+  return BrowserDsl.parseTabs(BrowserDsl.printed(text)).map((tab) => ({
+    tabId: String(tab.id),
+    url: tab.url,
+    title: tab.title,
+    active: tab.active,
+  }))
 }
 
 async function openTab(args: any): Promise<{ content: object }> {
@@ -159,13 +164,13 @@ async function openTab(args: any): Promise<{ content: object }> {
   if (!tabId) throw new Error(`Could not tell which tab was opened: ${BrowserDsl.printed(text) || text}`)
   const id = Number(tabId[1])
   if (previous !== null) await call(`tab select ${previous}`)
-  return { content: { tabId: id, url: args.url, active: args.active !== false } }
+  return { content: { tabId: String(id), url: args.url, active: args.active !== false } }
 }
 
 async function closeTab(args: any): Promise<{ content: object }> {
-  const tabId = number(args.tabId)
-  await call(tabId === null ? "tab close" : `tab close ${tabId}`)
-  return { content: { tabId, closed: true } }
+  const ref = tabRef(args.tabId)
+  await call(ref === null ? "tab close" : `tab close ${ref}`)
+  return { content: { tabId: ref, closed: true } }
 }
 
 async function navigate(args: any): Promise<string> {
@@ -401,8 +406,16 @@ async function currentTab(): Promise<number | null> {
 }
 
 function tabLine(tabId: unknown): string[] {
-  const id = number(tabId)
-  return id === null ? [] : [`tab select ${id}`]
+  const ref = tabRef(tabId)
+  return ref === null ? [] : [`tab select ${ref}`]
+}
+
+// Tool schemas hand tab ids over as strings; the MCP daemon's `tab list` prints
+// numeric ids, so accept both forms here.
+function tabRef(value: unknown): string | null {
+  if (typeof value === "number" && Number.isFinite(value)) return String(Math.trunc(value))
+  if (typeof value === "string" && value.trim().length > 0) return value.trim()
+  return null
 }
 
 // --- Server lifecycle ---

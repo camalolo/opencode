@@ -513,7 +513,7 @@ const tabAccess = new Map<string, { first: number; last: number }>()
 
 async function sweepTabs(): Promise<void> {
   const data = await command("tab_list", {})
-  const tabs: { index: number; url: string; title: string; active: boolean }[] = Array.isArray(data?.tabs) ? data.tabs : []
+  const tabs: { tabId: string; url: string; title: string; active: boolean }[] = Array.isArray(data?.tabs) ? data.tabs : []
   if (tabs.length === 0) {
     tabAccess.clear()
     return
@@ -544,7 +544,7 @@ async function sweepTabs(): Promise<void> {
   }
   for (const idx of close) {
     try {
-      await command("tab_close", { index: idx })
+      await command("tab_close", { tabId: tabs[idx].tabId })
     } catch {}
     await new Promise((resolve) => setTimeout(resolve, 150))
   }
