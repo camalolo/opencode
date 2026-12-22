@@ -1699,6 +1699,31 @@ describe("session.message-v2.latest", () => {
     expect(state.tasks).toEqual([])
   })
 
+  // Regression: a compaction that fails its template check leaves an errored
+  // summary newer than its marker. Counting it as finished hid the pending
+  // marker from tasks and tripped the `summary !== true` overflow guard, so the
+  // next prompt skipped compaction entirely and ran at over-limit context.
+  test("an errored compaction summary does not hide its pending marker", () => {
+    const erroredSummary: SessionV1.WithParts = {
+      info: {
+        ...assistantInfo(SUMMARY_ASSISTANT, COMPACTION_USER, {
+          name: "APIError",
+          data: { message: "Compaction summary did not match the required template", isRetryable: false },
+        }),
+        summary: true,
+        finish: "error",
+      } as SessionV1.Assistant,
+      parts: [],
+    }
+
+    const state = MessageV2.latest([tailUser, overflowAssistant, compactionUser, erroredSummary])
+
+    expect(state.finished?.id).toBe(OVERFLOW_ASSISTANT)
+    expect(state.tasks).toHaveLength(1)
+    expect(state.tasks[0]?.message.id).toBe(COMPACTION_USER)
+    expect(state.tasks[0]?.part).toMatchObject({ type: "compaction", auto: true })
+  })
+
   test("a fresh compaction-user newer than the latest summary surfaces in tasks", () => {
     const newCompactionUser: SessionV1.WithParts = {
       info: userInfo(NEW_COMPACTION_USER),

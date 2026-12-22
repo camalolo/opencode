@@ -692,7 +692,12 @@ export function latest(msgs: WithParts[]) {
     const info = msg.info
     if (info.role === "user" && isAfter(info, user)) user = info
     if (info.role === "assistant" && isAfter(info, assistant)) assistant = info
-    if (info.role === "assistant" && info.finish && isAfter(info, finished)) finished = info
+    // A failed compaction summary is not a completed turn: counting it as the
+    // last finish hides its pending marker from tasks and trips the
+    // `summary !== true` guard on the auto-compact check, leaving the session
+    // stuck at over-limit context with no compaction.
+    if (info.role === "assistant" && info.finish && !(info.summary && info.error) && isAfter(info, finished))
+      finished = info
   }
   const tasks = msgs.flatMap((m): { part: CompactionPart | SubtaskPart; message: User }[] => {
     if (finished && !isAfter(m.info, finished)) return []
