@@ -17,6 +17,8 @@ import path from "path"
 import { Config } from "@/config/config"
 import type * as Tool from "@/tool/tool"
 import { InstanceBootstrap } from "@/project/bootstrap"
+import type { InstanceContext } from "@/project/instance-context"
+import { InstanceRef } from "@/effect/instance-ref"
 import { InstanceStore } from "@/project/instance-store"
 import { TestInstance } from "../fixture/fixture"
 import { TestConfig } from "../fixture/config"
@@ -670,18 +672,24 @@ const makeDelivery = () => {
   const prompts: SessionPrompt.PromptInput[] = []
   const statuses: Array<{ sessionID: SessionID; status: SessionStatus.Info }> = []
   const fail = { current: false }
+  const defect = { current: false }
 
   const prompt = Layer.mock(SessionPrompt.Service, {
     prompt: (input: SessionPrompt.PromptInput) =>
-      fail.current
-        ? Effect.fail(new Error("simulated prompt failure") as never)
-        : Effect.sync(() => {
-            prompts.push(input)
-            return fakeWithParts(input.sessionID)
-          }),
+      defect.current
+        ? Effect.die(new Error("simulated prompt defect"))
+        : fail.current
+          ? Effect.fail(new Error("simulated prompt failure") as never)
+          : Effect.sync(() => {
+              prompts.push(input)
+              return fakeWithParts(input.sessionID)
+            }),
   })
+  // Mirror real InstanceStore.provide, which installs InstanceRef: Config.get
+  // requires it, and the global delivery loop runs outside any instance.
   const instances = Layer.mock(InstanceStore.Service, {
-    provide: <A, E, R>(_input: InstanceStore.LoadInput, effect: Effect.Effect<A, E, R>) => effect,
+    provide: <A, E, R>(input: InstanceStore.LoadInput, effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(Effect.provideService(InstanceRef, { directory: input.directory } as InstanceContext)),
   })
   const status = Layer.mock(SessionStatus.Service, {
     set: (sessionID: SessionID, info: SessionStatus.Info) =>
@@ -689,15 +697,22 @@ const makeDelivery = () => {
         statuses.push({ sessionID, status: info })
       }),
   })
+  const config = TestConfig.layer({
+    get: () =>
+      Effect.gen(function* () {
+        if (!(yield* InstanceRef)) return yield* Effect.die(new Error("InstanceRef not provided"))
+        return {}
+      }),
+  })
 
   const layer = LayerNode.compile(LayerNode.group([SessionSleepDelivery.node, Database.node, Config.node]), [
-    [Config.node, TestConfig.layer()],
+    [Config.node, config],
     [InstanceStore.node, instances],
     [SessionPrompt.node, prompt],
     [SessionStatus.node, status],
   ] as const)
   const it = testEffect(layer)
-  return { it, prompts, statuses, fail }
+  return { it, prompts, statuses, fail, defect }
 }
 
 const delivery = makeDelivery()
@@ -775,6 +790,29 @@ delivery.it.effect(
       expect(stillDue.map((row) => row.id)).toContain(trigger.id)
 
       delivery.fail.current = false
+      yield* deliverySvc.flush()
+      expect(delivery.prompts.filter((input) => input.sessionID === sessionID)).toHaveLength(1)
+    }),
+  30_000,
+)
+
+delivery.it.effect(
+  "a defect during delivery releases the claim so the wake can retry",
+  () =>
+    Effect.gen(function* () {
+      const db = (yield* Database.Service).db
+      const sessionID = SessionID.make("ses_deliver_defect")
+      yield* insertSession(db, "ses_deliver_defect")
+      const trigger = yield* finishPending("ses_deliver_defect", "exit 0", "payload")
+
+      delivery.defect.current = true
+      const deliverySvc = yield* SessionSleepDelivery.Service
+      yield* deliverySvc.flush()
+      delivery.defect.current = false
+      expect(delivery.prompts.filter((input) => input.sessionID === sessionID)).toHaveLength(0)
+      const stillDue = yield* SessionSleep.deliverable(db)
+      expect(stillDue.map((row) => row.id)).toContain(trigger.id)
+
       yield* deliverySvc.flush()
       expect(delivery.prompts.filter((input) => input.sessionID === sessionID)).toHaveLength(1)
     }),

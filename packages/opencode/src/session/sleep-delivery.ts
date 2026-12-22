@@ -126,61 +126,78 @@ const layer = Layer.effect(
       if (yield* SessionSleep.reverted(db, row.sessionID)) return
       const attempts = yield* SessionSleep.claimDelivery(db, row.id)
       if (attempts === undefined) return
-      const session = yield* store.get(row.sessionID)
-      if (!session) {
+      let confirmed = false
+      const confirm = Effect.gen(function* () {
         yield* SessionSleep.confirmDelivery(db, row.id)
-        return
-      }
-      const limits = yield* sleepLimits(config)
-      const progress = yield* SessionSleep.watchProgress(db, row)
-      if (
-        row.status === "timed_out" &&
-        row.loopForever &&
-        progress.consecutiveTimeouts >= limits.maxConsecutiveFailures
-      )
-        yield* SessionSleep.stopLoop(db, row.sessionID)
-      const text = wakeText(row, row.lastOutput ?? "", {
-        consecutiveTimeouts: progress.consecutiveTimeouts,
-        timeoutLimit: limits.maxConsecutiveFailures,
+        confirmed = true
       })
-      const outcome = yield* instances
-        .provide(
+      yield* Effect.gen(function* () {
+        const session = yield* store.get(row.sessionID)
+        if (!session) {
+          yield* confirm
+          return
+        }
+        // Config is instance-scoped: read the limits inside the instance
+        // context, because the global delivery loop runs outside any instance.
+        const outcome = yield* instances.provide(
           { directory: session.location.directory },
-          prompt.prompt({ sessionID: row.sessionID, parts: [{ type: "text", text }] }).pipe(
-            Effect.as(true),
-            Effect.catch((error) => Effect.succeed(error)),
-          ),
+          Effect.gen(function* () {
+            const limits = yield* sleepLimits(config)
+            const progress = yield* SessionSleep.watchProgress(db, row)
+            if (
+              row.status === "timed_out" &&
+              row.loopForever &&
+              progress.consecutiveTimeouts >= limits.maxConsecutiveFailures
+            )
+              yield* SessionSleep.stopLoop(db, row.sessionID)
+            const text = wakeText(row, row.lastOutput ?? "", {
+              consecutiveTimeouts: progress.consecutiveTimeouts,
+              timeoutLimit: limits.maxConsecutiveFailures,
+            })
+            return yield* prompt.prompt({ sessionID: row.sessionID, parts: [{ type: "text", text }] }).pipe(
+              Effect.as(true),
+              Effect.catch((error) => Effect.succeed(error)),
+            )
+          }),
         )
-      if (outcome === true) {
-        yield* SessionSleep.confirmDelivery(db, row.id)
-        yield* Effect.logInfo("sleep trigger delivered", {
-          "session.id": row.sessionID,
-          trigger: row.id,
-          status: row.status,
-        })
-        return
-      }
-      // The prompt failed; clear the stale sleeping badge so the wake can retry.
-      yield* instances
-        .provide({ directory: session.location.directory }, status.set(row.sessionID, { type: "idle" }))
-        .pipe(Effect.ignore)
-      if (attempts >= MAX_WAKE_ATTEMPTS) {
-        yield* SessionSleep.confirmDelivery(db, row.id)
-        yield* Effect.logError("sleep trigger delivery abandoned", {
+        if (outcome === true) {
+          yield* confirm
+          yield* Effect.logInfo("sleep trigger delivered", {
+            "session.id": row.sessionID,
+            trigger: row.id,
+            status: row.status,
+          })
+          return
+        }
+        // The prompt failed; clear the stale sleeping badge so the wake can retry.
+        yield* instances
+          .provide({ directory: session.location.directory }, status.set(row.sessionID, { type: "idle" }))
+          .pipe(Effect.ignore)
+        if (attempts >= MAX_WAKE_ATTEMPTS) {
+          yield* confirm
+          yield* Effect.logError("sleep trigger delivery abandoned", {
+            "session.id": row.sessionID,
+            trigger: row.id,
+            attempts,
+            cause: String(outcome),
+          })
+          return
+        }
+        yield* Effect.logError("sleep trigger delivery failed", {
           "session.id": row.sessionID,
           trigger: row.id,
           attempts,
           cause: String(outcome),
         })
-        return
-      }
-      yield* SessionSleep.releaseDelivery(db, row.id)
-      yield* Effect.logError("sleep trigger delivery failed", {
-        "session.id": row.sessionID,
-        trigger: row.id,
-        attempts,
-        cause: String(outcome),
-      })
+      }).pipe(
+        // Any exit without a confirm (including a defect) must free the claim,
+        // or delivered_at stays set and the wake is never retried.
+        Effect.ensuring(
+          Effect.suspend(() =>
+            confirmed ? Effect.void : SessionSleep.releaseDelivery(db, row.id).pipe(Effect.ignore),
+          ),
+        ),
+      )
     })
 
     const flush: Interface["flush"] = Effect.fn("SessionSleepDelivery.flush")(function* () {
