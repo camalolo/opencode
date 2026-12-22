@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { Cause, Effect } from "effect"
 import { eq } from "drizzle-orm"
 import { Database } from "@opencode-ai/core/database/database"
+import { AbsolutePath } from "@opencode-ai/core/schema"
 import { ScheduledTaskTable } from "@opencode-ai/core/task/sql"
 import { TaskSchedule } from "@opencode-ai/core/task/schedule"
 import { ScheduledTask } from "@opencode-ai/core/task/task"
@@ -123,7 +124,7 @@ describe("ScheduledTask", () => {
       Effect.gen(function* () {
         const info = yield* createTask(db)
         const moved = yield* ScheduledTask.updateTask(db, info.id, { directory: "/tmp/task-moved" })
-        expect(moved.directory).toBe("/tmp/task-moved")
+        expect(moved.directory).toBe(AbsolutePath.make("/tmp/task-moved"))
         expect(yield* ScheduledTask.byDirectory(db, DIRECTORY)).toHaveLength(0)
         expect((yield* ScheduledTask.byDirectory(db, "/tmp/task-moved")).map((item) => item.id)).toEqual([info.id])
 
