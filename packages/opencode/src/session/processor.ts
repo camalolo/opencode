@@ -12,6 +12,7 @@ import { Snapshot } from "@/snapshot"
 import { Session } from "./session"
 import { LLM } from "./llm"
 import { MessageV2 } from "./message-v2"
+import { SessionRouting } from "./routing"
 import { PartID } from "./schema"
 import type { SessionID } from "./schema"
 import { SessionRetry } from "./retry"
@@ -622,8 +623,14 @@ const layer = Layer.effect(
             ctx.currentText = undefined
             return
 
-          case "finish":
+          case "finish": {
+            // Proxy reroute metadata (X-Routing header) rides on the finish
+            // event's providerMetadata; fold it into the assistant message so
+            // the UI can dedupe reroute notices across turns.
+            const routing = SessionRouting.fromUnknown(value.providerMetadata?.routing)
+            if (routing) ctx.assistantMessage.routing = SessionRouting.merge(ctx.assistantMessage.routing, routing)
             return
+          }
         }
       })
 
@@ -706,6 +713,10 @@ const layer = Layer.effect(
           stack: e instanceof Error ? e.stack : undefined,
         })
         const error = parse(e)
+        // A failed chain still reports routing (every response carries the
+        // X-Routing header), so the UI can show which candidates were tried.
+        const failed = SessionRouting.fromHeaders(errorHeaders(error))
+        if (failed) ctx.assistantMessage.routing = SessionRouting.merge(ctx.assistantMessage.routing, failed)
         const sleepLimits = yield* SessionSleepScheduler.sleepLimits(config)
         if (SessionV1.ContextOverflowError.isInstance(error)) {
           if ((yield* config.get()).compaction?.auto === false && !ctx.assistantMessage.summary) {
@@ -798,6 +809,16 @@ const layer = Layer.effect(
     return Service.of({ create })
   }),
 )
+
+/** Response headers carried by a parsed message error, when present. */
+function errorHeaders(error: SessionV1.Assistant["error"]): Record<string, string> | undefined {
+  if (!error || typeof error !== "object") return undefined
+  const data = (error as { data?: unknown }).data
+  if (!isRecord(data)) return undefined
+  const headers = data.responseHeaders
+  if (!isRecord(headers)) return undefined
+  return Object.fromEntries(Object.entries(headers).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
+}
 
 export const node = LayerNode.make({
   service: Service,

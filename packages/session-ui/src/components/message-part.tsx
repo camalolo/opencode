@@ -65,7 +65,7 @@ import { patchFiles } from "./apply-patch-file"
 import { partDefaultOpen } from "./part-default-open"
 import { animate } from "motion"
 import { attached, inline, kind, typeLabel } from "./message-file"
-import { readPartText, reasoningIsShort, reasoningPreview } from "./message-part-text"
+import { readPartText, reasoningIsShort, reasoningPreview, stripLegacyRoutingBanners } from "./message-part-text"
 import { SessionProgressIndicatorV2 } from "../v2/components/session-progress-indicator-v2"
 
 async function writeClipboard(text: string): Promise<boolean> {
@@ -1741,7 +1741,13 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
   const streaming = createMemo(
     () => props.message.role === "assistant" && typeof (props.message as AssistantMessage).time.completed !== "number",
   )
-  const text = () => readPartText(data.store.part_text_accum_delta, part())
+  const text = createMemo(() => {
+    const raw = readPartText(data.store.part_text_accum_delta, part())
+    if (props.message.role !== "assistant") return raw
+    // The proxy's old "[routed: …]" content banners live in stored history;
+    // the live notice comes from message routing now.
+    return stripLegacyRoutingBanners(raw)
+  })
   const isLastTextPart = createMemo(() => {
     const last = (data.store.part?.[props.message.id] ?? [])
       .filter((item): item is TextPart => item?.type === "text" && !!item.text?.trim())

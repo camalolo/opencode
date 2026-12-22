@@ -1,6 +1,7 @@
 import { FinishReason, LLMEvent, mapFinishReason, ProviderMetadata, ToolResultValue } from "@opencode-ai/llm"
 import { Effect, Schema } from "effect"
 import { type streamText } from "ai"
+import { SessionRouting, type Routing } from "@/session/routing"
 import { errorMessage } from "@/util/error"
 
 type Result = Awaited<ReturnType<typeof streamText>>
@@ -15,6 +16,7 @@ export function adapterState() {
     currentReasoningID: undefined as string | undefined,
     toolNames: {} as Record<string, string>,
     copilotTotalNanoAiu: undefined as number | undefined,
+    routing: undefined as Routing | undefined,
   }
 }
 
@@ -107,6 +109,12 @@ export function toLLMEvents(
                 },
               }
         state.copilotTotalNanoAiu = undefined
+        // The proxy's X-Routing header rides on every routed response (success
+        // and error). The AI SDK surfaces response headers on each finish-step
+        // part, so they are captured here and carried to the finish event —
+        // merged across the steps of a multi-step tool loop.
+        const routing = SessionRouting.fromHeaders(event.response?.headers)
+        if (routing) state.routing = SessionRouting.merge(state.routing, routing)
         return [
           LLMEvent.stepFinish({
             index: state.step++,
@@ -119,11 +127,12 @@ export function toLLMEvents(
 
     case "finish":
       return Effect.sync(() => {
+        const routing = state.routing
         const events = [
           LLMEvent.finish({
             reason: finishReason(event.finishReason, event.rawFinishReason),
             usage: usage(event.totalUsage),
-            providerMetadata: "providerMetadata" in event ? providerMetadata(event.providerMetadata) : undefined,
+            providerMetadata: routing ? { routing: { ...routing } } : undefined,
           }),
         ]
         // Reset so the adapter can be reused for a follow-up stream without leaking

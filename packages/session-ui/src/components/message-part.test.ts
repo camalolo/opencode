@@ -1,5 +1,30 @@
 import { describe, expect, test } from "bun:test"
-import { readPartText, reasoningIsShort, reasoningPreview } from "./message-part-text"
+import { readPartText, reasoningIsShort, reasoningPreview, stripLegacyRoutingBanners } from "./message-part-text"
+
+describe("stripLegacyRoutingBanners", () => {
+  test("strips a single routed banner", () => {
+    expect(
+      stripLegacyRoutingBanners("⚠️ [routed: anthropic/claude-opus-4 (429) → camalolo/gpt-5 (200)]\n\nAnswer."),
+    ).toBe("Answer.")
+  })
+
+  test("strips an auto-resume banner", () => {
+    expect(stripLegacyRoutingBanners("ℹ️ [auto-resumed after restart]\n\nContinuing.")).toBe("Continuing.")
+  })
+
+  test("strips stacked banners", () => {
+    expect(stripLegacyRoutingBanners("⚠️ [routed: a (429) → b (200)]\n\nℹ️ [auto retried]\n\nBody")).toBe("Body")
+  })
+
+  test("keeps banners that are not at the start", () => {
+    const text = "Intro\n\n⚠️ [routed: a (429) → b (200)]\n\nBody"
+    expect(stripLegacyRoutingBanners(text)).toBe(text)
+  })
+
+  test("keeps text without banners", () => {
+    expect(stripLegacyRoutingBanners("Plain answer")).toBe("Plain answer")
+  })
+})
 
 describe("readPartText", () => {
   test("returns empty string when accum is undefined and part text is undefined", () => {

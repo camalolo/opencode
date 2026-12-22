@@ -347,6 +347,19 @@ export type ApiError = {
   }
 }
 
+export type Routing = {
+  served?: string
+  status?: number
+  attempt?: number
+  side?: string
+  dropped?: Array<{
+    candidate: string
+    status?: number
+    reason?: string
+  }>
+  skipped?: Array<string>
+}
+
 export type AssistantMessage = {
   id: string
   sessionID: string
@@ -364,6 +377,7 @@ export type AssistantMessage = {
     | ContextOverflowError
     | ContentFilterError
     | ApiError
+  routing?: Routing
   parentID: string
   modelID: string
   providerID: string

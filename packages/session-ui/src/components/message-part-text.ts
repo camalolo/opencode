@@ -2,6 +2,14 @@ export function readPartText(accum: Record<string, string> | undefined, part: { 
   return (accum?.[part.id] ?? part.text ?? "").trim()
 }
 
+// Routing proxies prepend machine-generated failover notices ("⚠️ [routed: a
+// (429) → b (200)]") to assistant content. Stored text keeps them; rendering
+// strips them so the UI shows the model's words only. Mirrors LEADING_BANNER
+// in packages/opencode/src/session/compaction.ts (llm-proxy's BANNER_RE).
+export function stripLegacyRoutingBanners(text: string): string {
+  return text.replace(/^(?:(?:⚠️ \[routed:|ℹ️ \[auto)[^\]]*\]\n\n)+/, "")
+}
+
 // Single-sentence reasoning reads inline ("Thinking: <text>") instead of a
 // collapsed block. Sentences are counted by terminal punctuation followed by
 // whitespace or end; known imprecision: abbreviations like "e.g." count as a

@@ -456,6 +456,29 @@ export const SubtaskPartInput = Schema.Struct({
 }).annotate({ identifier: "SubtaskPartInput" })
 export type SubtaskPartInput = Types.DeepMutable<Schema.Schema.Type<typeof SubtaskPartInput>>
 
+/**
+ * Proxy routing metadata for one assistant response: which candidate of the
+ * provider's failover chain answered, and which candidates were skipped or
+ * dropped before it. Absent when the provider did not report routing.
+ */
+export const Routing = Schema.Struct({
+  served: Schema.optional(Schema.String),
+  status: Schema.optional(Schema.Finite),
+  attempt: Schema.optional(Schema.Finite),
+  side: Schema.optional(Schema.String),
+  dropped: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        candidate: Schema.String,
+        status: Schema.optional(Schema.Finite),
+        reason: Schema.optional(Schema.String),
+      }),
+    ),
+  ),
+  skipped: Schema.optional(Schema.Array(Schema.String)),
+}).annotate({ identifier: "Routing" })
+export type Routing = Types.DeepMutable<Schema.Schema.Type<typeof Routing>>
+
 export const Assistant = Schema.Struct({
   ...messageBase,
   role: Schema.Literal("assistant"),
@@ -464,6 +487,7 @@ export const Assistant = Schema.Struct({
     completed: Schema.optional(NonNegativeInt),
   }),
   error: Schema.optional(AssistantErrorSchema),
+  routing: Schema.optional(Routing),
   parentID: MessageID,
   modelID: Model.ID,
   providerID: Provider.ID,

@@ -1,6 +1,7 @@
 import type { SnapshotFileDiff } from "@opencode-ai/sdk/v2"
 import type { PartGroup } from "@opencode-ai/session-ui/message-part"
 import { Data, Equal } from "effect"
+import type { RoutingNotice } from "./routing-notice"
 
 export type SummaryDiff = SnapshotFileDiff & { file: string }
 
@@ -18,6 +19,11 @@ export namespace TimelineRow {
   export class TurnDivider extends Data.TaggedClass("TurnDivider")<{
     userMessageID: string
     label: "compaction" | "interrupted"
+  }> {}
+  export class Routing extends Data.TaggedClass("Routing")<{
+    userMessageID: string
+    messageID: string
+    notice: RoutingNotice
   }> {}
   export class AssistantPart extends Data.TaggedClass("AssistantPart")<{
     userMessageID: string
@@ -51,6 +57,7 @@ export namespace TimelineRow {
     | CommentStrip
     | UserMessage
     | TurnDivider
+    | Routing
     | AssistantPart
     | Thinking
     | DiffSummary
@@ -67,6 +74,8 @@ export namespace TimelineRow {
         return `user-message:${row.userMessageID}`
       case "TurnDivider":
         return `turn-divider:${row.userMessageID}:${row.label}`
+      case "Routing":
+        return `routing:${row.userMessageID}:${row.messageID}`
       case "AssistantPart":
         return `assistant-part:${row.userMessageID}:${row.group.key}`
       case "Thinking":

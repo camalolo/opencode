@@ -79,6 +79,7 @@ import { sessionTitle } from "@/utils/session-title"
 import { scheduleConnectedMeasure } from "./measure"
 import { observeElementOffsetReconnectAware } from "./observe-element-offset"
 import { createTimelineProjection } from "./projection"
+import { routingDetails, routingSegments, type RoutingNotice } from "./routing-notice"
 import { MessageComment, SummaryDiff, TimelineRow, TimelineRowMap } from "./rows"
 import { filterVirtualIndexes } from "./virtual-items"
 
@@ -164,6 +165,39 @@ function TimelineThinkingRow(props: {
       <TextShimmer text={label()} />
       <Show when={!props.showReasoningSummaries && !props.phase}>
         <TextReveal text={props.reasoningHeading} class="session-turn-thinking-heading" travel={25} duration={700} />
+      </Show>
+    </div>
+  )
+}
+
+function TimelineRoutingRow(props: { notice: RoutingNotice }) {
+  const language = useLanguage()
+  const [open, setOpen] = createSignal(false)
+  const line = createMemo(
+    () => routingSegments(props.notice, language.t("session.routing.failed")).map((segment) => segment.label).join(" → "),
+  )
+  const details = createMemo(() => routingDetails(props.notice))
+
+  return (
+    <div data-component="session-routing-notice" class="flex flex-col gap-1 text-12-regular text-text-weak">
+      <button
+        type="button"
+        class="flex min-w-0 items-center gap-1.5 text-left"
+        onClick={() => setOpen(!open())}
+        aria-expanded={open()}
+      >
+        <span aria-hidden="true">⇄</span>
+        <span class="truncate">{language.t("session.routing.label")}: {line()}</span>
+        <Show when={details().length > 0}>
+          <span class="shrink-0" data-slot="session-routing-notice-chevron">
+            <Icon name="chevron-down" size="small" />
+          </span>
+        </Show>
+      </button>
+      <Show when={open() && details().length > 0}>
+        <ul class="min-w-0 list-none whitespace-pre-wrap ps-5 text-12-regular text-text-weak">
+          <For each={details()}>{(detail) => <li>{detail}</li>}</For>
+        </ul>
       </Show>
     </div>
   )
@@ -1471,6 +1505,16 @@ export function MessageTimeline(props: {
                   )}
                 />
               </div>
+            </div>
+          </TimelineRowFrame>
+        )
+      }
+      case "Routing": {
+        const routingRow = row as Accessor<TimelineRowByTag<"Routing">>
+        return (
+          <TimelineRowFrame row={routingRow}>
+            <div data-slot="session-turn-message-container" class="w-full px-4 md:px-5">
+              <TimelineRoutingRow notice={routingRow().notice} />
             </div>
           </TimelineRowFrame>
         )

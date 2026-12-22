@@ -3,6 +3,7 @@ import type { SessionMessageInfo } from "@opencode-ai/client/promise"
 import { AssistantMessage, Part, SessionStatus, UserMessage } from "@opencode-ai/sdk/v2"
 import { groupParts, renderable, type PartGroup } from "@opencode-ai/session-ui/message-part"
 import { sessionWorking } from "@opencode-ai/session-ui/session-status"
+import { collectRoutingNotices, type RoutingNotice } from "./routing-notice"
 import { TimelineRow, type SummaryDiff } from "./timeline-row"
 import { uniqueSummaryDiffs } from "./summary-diffs"
 import { compareMessages } from "@/utils/session-message"
@@ -83,6 +84,9 @@ export namespace Timeline {
     })
     const activeMessageID = turns.at(-1)?.user.id
     const inFlight = sessionInFlight(turns, getMessageParts)
+    // The proxy reroutes on every affected turn; the UI announces only the
+    // change of serving candidate across the session's assistant messages.
+    const routingNotices = collectRoutingNotices(turns.flatMap((turn) => turn.assistants))
     return {
       activeMessageID,
       rows: turns.flatMap((turn, index) =>
@@ -96,6 +100,7 @@ export namespace Timeline {
           turn.user.id === activeMessageID,
           inlineComments,
           inFlight,
+          routingNotices,
         ),
       ),
     }
@@ -112,6 +117,7 @@ export namespace Timeline {
     // v2 renders comments inside the user message attachments row instead of a strip row
     inlineComments: boolean,
     inFlight?: { tool?: string; streaming: boolean },
+    routingNotices?: Map<string, RoutingNotice>,
   ) {
     const rows: TimelineRow.TimelineRow[] = []
 
@@ -173,6 +179,13 @@ export namespace Timeline {
     }
 
     let assistantGroupIndex = 0
+    const routedMessageIDs = new Set<string>()
+    const routingRow = (messageID: string) => {
+      const notice = routingNotices?.get(messageID)
+      if (!notice || routedMessageIDs.has(messageID)) return undefined
+      routedMessageIDs.add(messageID)
+      return new TimelineRow.Routing({ userMessageID: userMessage.id, messageID, notice })
+    }
     assistantItems.forEach((item) => {
       if (item.type === "interrupted") {
         rows.push(
@@ -184,6 +197,13 @@ export namespace Timeline {
         return
       }
 
+      const messageID =
+        item.group.type === "part"
+          ? item.group.ref.messageID
+          : (item.group.refs[0]?.messageID ?? assistantMessages[0]?.id)
+      const notice = messageID ? routingRow(messageID) : undefined
+      if (notice) rows.push(notice)
+
       rows.push(
         new TimelineRow.AssistantPart({
           userMessageID: userMessage.id,
@@ -193,6 +213,15 @@ export namespace Timeline {
       )
       assistantGroupIndex += 1
     })
+
+    // A reroute with no renderable assistant content (for example the whole
+    // candidate chain failing) still shows its notice, just without an
+    // assistant part above it.
+    for (const message of assistantMessages) {
+      if (routedMessageIDs.has(message.id)) continue
+      const notice = routingRow(message.id)
+      if (notice) rows.push(notice)
+    }
 
     const diffs = uniqueSummaryDiffs(userMessage.summary?.diffs)
     // Sleeping sessions finished their turn (an armed sleep_until trigger only
