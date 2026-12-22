@@ -195,12 +195,14 @@ describe("tool.shell", () => {
     ),
   )
 
-  each("documents log-file redirection for long-running commands", () =>
+  each("documents log-file redirection instead of pipes", () =>
     runIn(
       projectRoot,
       Effect.gen(function* () {
         const tool = yield* initShell()
+        expect(tool.description).toContain("Avoid piping command output through filters")
         expect(tool.description).toContain("withhold output until")
+        expect(tool.description).toContain("command > /tmp/run.log 2>&1")
         expect(tool.description).toContain("stallTimeout")
       }),
     ),
@@ -1172,6 +1174,34 @@ describe("tool.shell abort", () => {
             const result = yield* run({ command: `sleep 60`, timeout: 500 })
             expect(result.output).toContain("processes still running in the command's process tree")
             expect(result.output).toContain("sleep 60")
+          }),
+        ),
+      15_000,
+    )
+
+    it.live(
+      "hints at pipe filters when a piped command times out",
+      () =>
+        runIn(
+          projectRoot,
+          Effect.gen(function* () {
+            const result = yield* run({ command: `echo hello | tail -n 1; sleep 60`, timeout: 500 })
+            expect(result.output).toContain("exceeding timeout")
+            expect(result.output).toContain("the command contains a pipe")
+          }),
+        ),
+      15_000,
+    )
+
+    it.live(
+      "does not duplicate the pipe hint when the no-output timeout message covers it",
+      () =>
+        runIn(
+          projectRoot,
+          Effect.gen(function* () {
+            const result = yield* run({ command: `sleep 60 | tail -n 1`, timeout: 500 })
+            expect(result.output).toContain("Do not pipe")
+            expect(result.output).not.toContain("the command contains a pipe")
           }),
         ),
       15_000,

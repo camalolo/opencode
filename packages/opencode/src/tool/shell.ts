@@ -856,6 +856,15 @@ export const ShellTool = Tool.define(
           `command was terminated after ${input.stallTimeout} ms without new output or CPU activity (stall timeout). It is probably stuck on a lock, input, or a forked child holding stdout. Raise or remove stallTimeout if it is expected to be idle that long.`,
         )
       }
+      if (
+        (expired || stalled || aborted) &&
+        input.command.includes("|") &&
+        !(expired && lastOutputAt === undefined)
+      ) {
+        meta.push(
+          "the command contains a pipe; a filter such as tail, head, grep, wc, or sort withholds output until the command exits, so a slow command shows nothing while it runs. Redirect to a log file (`command > /tmp/run.log 2>&1; echo exit=$?`) and read the log in a follow-up call instead of piping.",
+        )
+      }
       if (orphanedStream) {
         meta.push(
           "the command exited but child processes still hold its output stream, so the call returned after a short grace period and output may be incomplete. Background processes must redirect their output (for example `command > /tmp/out.log 2>&1 &`) so they do not hold the shell tool's stream.",
