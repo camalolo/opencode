@@ -17,6 +17,7 @@ const session = (input: {
   parentID?: string
   archived?: number
   updated?: number
+  unattended?: boolean
 }) => ({
   id: input.id,
   parentID: input.parentID,
@@ -26,6 +27,7 @@ const session = (input: {
   time: { created: 1, updated: input.updated ?? 1, archived: input.archived },
   title: input.id,
   location: { directory: input.directory ?? "/project" },
+  unattended: input.unattended,
 })
 
 describe("Home V2 session index", () => {
@@ -111,6 +113,22 @@ describe("Home V2 session index", () => {
     const retained = retainHomeSessions(sessions, 10, now)
     expect(retained.filter((item) => item.directory === "/one")).toHaveLength(10)
     expect(retained.filter((item) => item.directory === "/two")).toHaveLength(10)
+  })
+
+  test("retains scheduled sessions separately from interactive sessions per directory", () => {
+    const now = 10 * 60 * 60 * 1000
+    const scheduled = Array.from({ length: 20 }, (_, index) =>
+      parseHomeSessionIndex([
+        session({ id: `scheduled-${index}`, directory: "/one", updated: index + 100, unattended: true }),
+      ])[0],
+    )
+    const interactive = Array.from({ length: 20 }, (_, index) =>
+      parseHomeSessionIndex([session({ id: `interactive-${index}`, directory: "/one", updated: index + 1 })])[0],
+    )
+
+    const retained = retainHomeSessions([...scheduled, ...interactive], 10, now)
+    expect(retained.filter((item) => item.unattended)).toHaveLength(10)
+    expect(retained.filter((item) => !item.unattended)).toHaveLength(10)
   })
 
   test("replays session events over the loaded index", () => {

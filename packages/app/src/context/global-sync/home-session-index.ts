@@ -138,7 +138,12 @@ export function parseHomeSessionIndex(sessions: SessionV2Info[]): Session[] {
 }
 
 export function retainHomeSessions(sessions: Session[], limit: number, now: number) {
-  const grouped = Map.groupBy(sessions, (session) => pathKey(session.directory))
+  // Scheduled sessions render under the Scheduled Tasks virtual project, so keep
+  // their per-directory retention separate from interactive sessions.
+  const grouped = Map.groupBy(
+    sessions,
+    (session) => `${pathKey(session.directory)}\0${session.unattended ? "scheduled" : "interactive"}`,
+  )
   return [...grouped.values()].flatMap((items) => trimSessions(items, { limit, permission: {}, now }))
 }
 

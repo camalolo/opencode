@@ -130,6 +130,7 @@ export function applyDirectoryEvent(input: {
     }
     case "session.created": {
       const info = (event.properties as { info: Session }).info
+      if (info.unattended) break
       const result = Binary.search(input.store.session, info.id, (s) => s.id)
       if (result.found) {
         input.setStore("session", result.index, reconcile(info))
@@ -164,6 +165,7 @@ export function applyDirectoryEvent(input: {
         input.setStore("session", result.index, reconcile(info))
         break
       }
+      if (info.unattended) break
       const next = input.store.session.slice()
       next.splice(result.index, 0, info)
       const trimmed = trimSessions(next, { limit, permission: input.permission ?? input.store.permission })
@@ -186,7 +188,7 @@ export function applyDirectoryEvent(input: {
         )
       }
       cleanupSessionCaches(input.setStore, sessionID, input.setSessionTodo)
-      if (info?.parentID) break
+      if (info?.parentID || info?.unattended) break
       input.setStore("sessionTotal", (value) => Math.max(0, value - 1))
       break
     }
