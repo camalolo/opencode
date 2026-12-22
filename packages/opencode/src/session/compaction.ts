@@ -58,6 +58,12 @@ type CompletedCompaction = {
 const truncate = (value: string) =>
   value.length <= TOOL_OUTPUT_MAX_CHARS ? value : `${value.slice(0, TOOL_OUTPUT_MAX_CHARS)}\n[truncated]`
 
+// Routing proxies prepend machine-generated failover notices ("⚠️ [routed: a
+// (429) → b (200)]") to assistant content. The notice is not model output and
+// llm-proxy strips it again when replaying history, so the summary template
+// must judge the text underneath it. Format mirrors llm-proxy's BANNER_RE.
+const LEADING_BANNER = /^(?:(?:⚠️ \[routed:|ℹ️ \[auto)[^\]]*\]\n\n)+/
+
 const serialize = (message: SessionV1.WithParts) => {
   if (message.info.role === "user") {
     const text = message.parts
@@ -100,7 +106,7 @@ function summaryText(message: SessionV1.WithParts) {
     .filter(Boolean)
     .join("\n\n")
     .trim()
-  return text || undefined
+  return text.replace(LEADING_BANNER, "").trim() || undefined
 }
 
 function summarySection(text: string, heading: string) {

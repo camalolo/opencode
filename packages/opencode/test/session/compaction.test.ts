@@ -2172,6 +2172,51 @@ describe("session.compaction.process", () => {
     }).pipe(withCompaction({ llm: stub.llmLayer }))
   })
 
+  itCompaction.instance("accepts a summary led by a routing proxy failover banner", () => {
+    const stub = llm()
+    let prompt = ""
+    stub.push(
+      reply(
+        "⚠️ [routed: opencode-go/deepseek-v4.1-flash (429) → openrouter/deepseek/deepseek-v4.1-flash-1017 (200)]\n\n## Objective\n- real summary",
+        (input) => {
+          prompt = JSON.stringify(input.messages)
+        },
+      ),
+    )
+
+    return Effect.gen(function* () {
+      const ssn = yield* SessionNs.Service
+      const session = yield* ssn.create({})
+      yield* createUserMessage(session.id, "older context")
+      yield* createUserMessage(session.id, "keep this turn")
+      yield* createCompactionMarker(session.id)
+
+      const msgs = yield* ssn.messages({ sessionID: session.id })
+      const parent = msgs.at(-1)?.info.id
+      expect(parent).toBeTruthy()
+      const result = yield* SessionCompaction.use.process({
+        parentID: parent!,
+        messages: msgs,
+        sessionID: session.id,
+        auto: false,
+      })
+
+      expect(result).toBe("continue")
+      expect(prompt).not.toContain("did not follow the summary format")
+      const summaries = (yield* ssn.messages({ sessionID: session.id })).filter(
+        (msg) => msg.info.role === "assistant" && msg.info.summary,
+      )
+      expect(summaries).toHaveLength(1)
+      const summary = summaries[0]
+      expect(summary?.info.role).toBe("assistant")
+      if (summary?.info.role === "assistant") {
+        expect(summary.info.error).toBeUndefined()
+        expect(summary.info.finish).toBe("stop")
+      }
+      expect(summary?.parts.some((part) => part.type === "text" && part.text.includes("real summary"))).toBe(true)
+    }).pipe(withCompaction({ llm: stub.llmLayer }))
+  })
+
   itCompaction.instance(
     "ignores previous summaries when sizing the retained tail",
     Effect.gen(function* () {
