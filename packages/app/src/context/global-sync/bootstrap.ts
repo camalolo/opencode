@@ -30,6 +30,7 @@ import { batch } from "solid-js"
 import { produce, reconcile, type SetStoreFunction, type Store } from "solid-js/store"
 import type { State, VcsCache } from "./types"
 import type { ServerSession } from "../server-session"
+import { reconcileDirectoryStatus } from "../session-status-reconcile"
 import {
   cmp,
   normalizeAgentList,
@@ -384,32 +385,20 @@ export async function bootstrapDirectory(input: {
           return input.sdk.config.get().then((x) => input.setStore("config", reconcile(x.data!, { merge: false })))
         }),
       () =>
-        retry(() =>
-          (async () => {
-            if ((await input.protocol) !== "v1") return
+        retry(async () => {
+          if ((await input.protocol) !== "v1") return
+          if (!input.session) {
             const x = await input.sdk.session.status()
-            if (!input.session) {
-              input.setStore("session_status", x.data!)
-              return
-            }
-            const statuses = x.data ?? {}
-            input.session.set(
-              "session_status",
-              produce((draft) => {
-                for (const sessionID of Object.keys(draft)) {
-                  if (statuses[sessionID]) continue
-                  if (input.session?.get(sessionID)?.directory === input.directory) delete draft[sessionID]
-                }
-              }),
-            )
-            for (const [sessionID, status] of Object.entries(statuses)) {
-              input.session.set("session_status", sessionID, reconcile(status))
-            }
-            await Promise.all(
-              Object.keys(statuses).map((sessionID) => input.session!.resolve(sessionID).catch(() => undefined)),
-            )
-          })(),
-        ),
+            input.setStore("session_status", x.data!)
+            return
+          }
+          return reconcileDirectoryStatus({
+            client: input.sdk,
+            directory: input.directory,
+            session: input.session,
+            protocol: input.protocol,
+          })
+        }),
       !seededProject &&
         (() =>
           retry(() => input.api.project.current({ location: { directory: input.directory } })).then((project) =>

@@ -4,6 +4,7 @@ import { createMemo } from "solid-js"
 import { produce, reconcile, type SetStoreFunction } from "solid-js/store"
 import type { createServerSdkContext } from "./server-sdk"
 import type { createServerSyncContextInner } from "./server-sync"
+import { reconcileDirectoryStatus } from "./session-status-reconcile"
 import type { State } from "./global-sync/types"
 import { normalizeSessionInfo } from "@/utils/session"
 
@@ -27,6 +28,7 @@ export const createDirSyncContext = (
   serverSDK: ReturnType<typeof createServerSdkContext>,
 ) => {
   const client = serverSDK.createClient({ directory, throwOnError: true })
+  let statusReconcile: Promise<unknown> | undefined
   const current = createMemo(() => serverSync.child(directory, { mcp: true }))
   const absolute = (path: string) => (current()[0].path.directory + "/" + path).replace("//", "/")
   const data = new Proxy({} as State, {
@@ -118,6 +120,21 @@ export const createDirSyncContext = (
       async sync(sessionID: string, options?: { force?: boolean }) {
         await serverSync.session.sync(sessionID, options)
         index(sessionID)
+        // The open chat (and tab prefetches) reconcile the directory's turn
+        // statuses on every sync: a page that loaded while a turn was already
+        // running missed the session.status busy event, and the boot-time
+        // seedings race the instance boot, so the view must not rely on them.
+        if (!statusReconcile) {
+          statusReconcile = reconcileDirectoryStatus({
+            client: serverSDK.client,
+            directory,
+            session: serverSync.session,
+            protocol: serverSDK.protocol,
+          }).finally(() => {
+            statusReconcile = undefined
+          })
+        }
+        void statusReconcile.catch(() => undefined)
       },
       todo: serverSync.session.todo,
       history: serverSync.session.history,
