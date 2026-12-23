@@ -157,3 +157,16 @@ describe("for...in", () => {
     }
   })
 })
+
+describe("calls through missing properties", () => {
+  test("calling a missing data property points at inspection instead of the tools-only message", async () => {
+    const failure = await error(`
+      const result = { provider: "llmproxy", results: [{ title: "x" }] }
+      return result.map((r) => r.title)
+    `)
+    expect(failure.kind).toBe("ExecutionFailure")
+    expect(failure.message).toContain(
+      "Cannot call undefined: the property you accessed does not exist on this value. Inspect the value first (return it or console.log it) instead of assuming its shape.",
+    )
+  })
+})

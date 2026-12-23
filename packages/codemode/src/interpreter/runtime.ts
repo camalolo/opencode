@@ -1935,6 +1935,14 @@ class Interpreter<R> {
       if (callable instanceof ErrorConstructorReference) {
         return createErrorValue(callable.name, args[0] === undefined ? "" : coerceToString(args[0]))
       }
+      // A call through a missing property is the common mistake (assuming a result's shape);
+      // point at inspection instead of the misleading "tools only" message.
+      if (callable === undefined || callable === null) {
+        throw new InterpreterRuntimeError(
+          "Cannot call undefined: the property you accessed does not exist on this value. Inspect the value first (return it or console.log it) instead of assuming its shape.",
+          callee,
+        )
+      }
       throw new InterpreterRuntimeError("Only tools are callable in CodeMode.", callee)
     })
   }
