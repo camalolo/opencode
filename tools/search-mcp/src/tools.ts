@@ -156,6 +156,8 @@ export async function callTool(name: string, args: any) {
 
 // Screenshot results carry `image: {mimeType, data}` per result; emit those as
 // MCP image content blocks and keep the JSON metadata block free of base64.
+// `structuredContent` carries the same object so Code Mode hosts can treat the
+// result as structured data instead of re-parsing the text block.
 function resultContent(result: any) {
   const images: { type: "image"; data: string; mimeType: string }[] = []
   let printable = result
@@ -165,11 +167,16 @@ function resultContent(result: any) {
       results: result.results.map((r: any) => {
         if (!r?.image) return r
         images.push({ type: "image", data: r.image.data, mimeType: r.image.mimeType })
-        return { ...r, image: undefined }
+        const rest: Record<string, any> = { ...r }
+        delete rest.image
+        return rest
       }),
     }
   }
-  return { content: [{ type: "text" as const, text: JSON.stringify(printable, null, 2) }, ...images] }
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(printable, null, 2) }, ...images],
+    structuredContent: printable,
+  }
 }
 
 async function forcedCall(toolName: string, provider: string, args: any) {

@@ -130,6 +130,10 @@ async function main() {
       `search: served by ${sj?.provider}`,
     )
     ok(Array.isArray(sj?.results) && sj.results.length >= 1 && !!sj.results[0]?.url, `search: ${sj?.results?.length} results, first=${sj?.results?.[0]?.url ?? "?"}`)
+    ok(
+      sr.result?.structuredContent != null && JSON.stringify(sr.result.structuredContent) === JSON.stringify(sj),
+      "search: structuredContent matches the JSON text block",
+    )
 
     const er = await a.request("tools/call", {
       name: "scrape",
