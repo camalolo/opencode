@@ -1,6 +1,8 @@
-import { describe, expect, test } from "bun:test"
+import { beforeEach, describe, expect, mock, test } from "bun:test"
 import type { AssistantMessage, Message, UserMessage } from "@opencode-ai/sdk/v2"
+import { createEffect, createRoot, createSignal } from "solid-js"
 import {
+  createTimelineModel,
   isTimelineReady,
   loadOlderTimeline,
   selectUserMessages,
@@ -9,6 +11,17 @@ import {
 
 const user = (id: string) => ({ id, role: "user" }) as UserMessage
 const assistant = (id: string) => ({ id, role: "assistant" }) as AssistantMessage
+
+function withoutAnimationFrame(run: () => Promise<void> | void) {
+  // A hidden document never receives an animation frame.
+  const raf = globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame = () => 0
+  return Promise.resolve()
+    .then(run)
+    .finally(() => {
+      globalThis.requestAnimationFrame = raf
+    })
+}
 
 describe("timeline model", () => {
   test("selects users and applies the revert boundary", () => {
@@ -96,6 +109,74 @@ describe("timeline model", () => {
     ).rejects.toThrow("history failed")
 
     expect(restore).toBe(1)
+  })
+})
+
+describe("timeline model resync", () => {
+  const epoch = createSignal(0)
+  const forced: string[] = []
+  const frames: FrameRequestCallback[] = []
+  let fresh = true
+
+  mock.module("@/context/server-sync", () => ({
+    useServerSync: () =>
+      () => ({
+        streamEpoch: epoch[0],
+        session: { fresh: () => fresh, history: { loading: () => false, more: () => false } },
+      }),
+  }))
+  mock.module("@/context/sync", () => ({
+    useSync: () =>
+      () => ({
+        data: { message: { ses_gap: [user("msg_1")] } },
+        session: {
+          sync: async (id: string, options?: { force?: boolean }) => {
+            if (options?.force) forced.push(id)
+          },
+          history: { loading: () => false, more: () => false, loadMore: async () => undefined },
+        },
+      }),
+  }))
+
+  const open = () =>
+    createRoot((dispose) => {
+      const timeline = createTimelineModel({ sessionID: () => "ses_gap", revertMessageID: () => undefined })
+      createEffect(() => timeline.resource())
+      return dispose
+    })
+
+  beforeEach(() => {
+    forced.length = 0
+    frames.length = 0
+  })
+
+  test("force-resyncs the open chat as soon as the stream epoch moves", () =>
+    withoutAnimationFrame(() => {
+      const dispose = open()
+      expect(forced).toEqual([])
+      epoch[1](1)
+      expect(forced).toEqual(["ses_gap"])
+      dispose()
+    }))
+
+  test("keeps deferring a stale-cache refresh to the next frame", async () => {
+    const raf = globalThis.requestAnimationFrame
+    globalThis.requestAnimationFrame = (callback) => {
+      frames.push(callback)
+      return frames.length
+    }
+    try {
+      fresh = false
+      const dispose = open()
+      expect(frames.length).toBe(1)
+      expect(forced).toEqual([])
+      frames[0](0)
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(forced).toEqual(["ses_gap"])
+      dispose()
+    } finally {
+      globalThis.requestAnimationFrame = raf
+    }
   })
 })
 

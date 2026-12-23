@@ -60,17 +60,22 @@ export function createTimelineModel(input: {
 
       const cached = untrack(() => sync().data.message[id] !== undefined)
       const stale = forced || (cached && !serverSync().session.fresh(id, sessionFreshness))
+      const refresh = () =>
+        untrack(() => {
+          if (input.sessionID() === id && stale) forceResync(id)
+        })
 
-      refreshFrame = requestAnimationFrame(() => {
-        refreshFrame = undefined
-        refreshTimer = window.setTimeout(() => {
-          refreshTimer = undefined
-          if (input.sessionID() !== id) return
-          untrack(() => {
-            if (stale) forceResync(id)
-          })
-        }, 0)
-      })
+      // A stale-cache refresh defers past first paint, but a hidden document
+      // never receives an animation frame: a gap-triggered resync runs at once
+      // or the chat sits on its pre-gap transcript until the tab becomes
+      // visible.
+      if (forced) refresh()
+      else if (stale) {
+        refreshFrame = requestAnimationFrame(() => {
+          refreshFrame = undefined
+          refreshTimer = window.setTimeout(refresh, 0)
+        })
+      }
 
       return sync().session.sync(id)
     },
