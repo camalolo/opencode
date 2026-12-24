@@ -230,36 +230,6 @@ Dette verktøyet er deaktivert for subagenter som standard, men du kan aktivere 
 
 ---
 
-### websearch
-
-Søk på nettet for informasjon.
-
-:::note
-Dette verktøyet er bare tilgængelig når du bruger OpenCode-leverandøren eller når miljøvariabelen `OPENCODE_ENABLE_EXA` er satt til en sannverdi (f.eks. `true` eller `1`).
-
-Slik aktiverer du når du starter OpenCode:
-
-```bash
-OPENCODE_ENABLE_EXA=1 opencode
-```
-
-:::
-
-```json title="opencode.json" {4}
-{
-  "$schema": "https://opencode.ai/config.json",
-  "permission": {
-    "websearch": "allow"
-  }
-}
-```
-
-Utfører nettsøk med Exa AI for at finne relevant informasjon på nettet. Nyttig for at undersøke emner, finne aktuelle hendelser eller samle informasjon utover treningsdataavbruddet.
-
-Ingen API-nøgle kreves — verktøyet kobles direkte til Exa AIs vertsbaserte MCP-tjeneste uten autentisering.
-
----
-
 ### question
 
 Still brugeren spørsmål under utførelse.

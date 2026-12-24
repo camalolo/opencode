@@ -230,36 +230,6 @@ Bu araç alt agent'lar için varsayılan olarak devre dışıdır, ama manuel et
 
 ---
 
-### websearch
-
-Web'de bilgi arar.
-
-:::note
-Bu araç yalnızca opencode provider kullanılırken veya `OPENCODE_ENABLE_EXA` ortam değişkeni doğru değerlerden birine ayarlandığında (örneğin `true` ya da `1`) kullanılabilir.
-
-opencode başlatırken etkinleştirmek için:
-
-```bash
-OPENCODE_ENABLE_EXA=1 opencode
-```
-
-:::
-
-```json title="opencode.json" {4}
-{
-  "$schema": "https://opencode.ai/config.json",
-  "permission": {
-    "websearch": "allow"
-  }
-}
-```
-
-Exa AI ile web araması yaparak ilgili bilgileri bulur. Eğitim verisi kesim tarihinin ötesindeki konuları araştırmak, güncel olayları bulmak veya genel araştırma yapmak için kullanışlıdır.
-
-API anahtarı gerekmez - araç Exa AI'nin barındırılan MCP hizmetine doğrudan kimlik doğrulaması olmadan bağlanır.
-
----
-
 ### question
 
 Çalışma sırasında kullanıcıya soru sorar.

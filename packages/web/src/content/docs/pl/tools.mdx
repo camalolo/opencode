@@ -230,36 +230,6 @@ To narzędzie jest domyślnie wyłączone dla subagentów, ale można je włącz
 
 ---
 
-### websearch
-
-Wyszukaj informacje w Internecie.
-
-:::note
-To narzędzie jest dostępne tylko w przypadku korzystania z dostawcy OpenCode lub gdy zmienna środowiskowa `OPENCODE_ENABLE_EXA` jest ustawiona na dowolną wartość prawdziwą (np. `true` lub `1`).
-
-Aby włączyć przy uruchamianiu OpenCode:
-
-```bash
-OPENCODE_ENABLE_EXA=1 opencode
-```
-
-:::
-
-```json title="opencode.json" {4}
-{
-  "$schema": "https://opencode.ai/config.json",
-  "permission": {
-    "websearch": "allow"
-  }
-}
-```
-
-Przeszukuje Internet za pomocą Exa AI, aby znaleźć odpowiednie informacje. Przydatne do badania tematów, znajdowania bieżących wydarzeń lub zbierania informacji wykraczających poza zbiór danych treningowych.
-
-Nie jest wymagany żaden klucz API — narzędzie łączy się bezpośrednio z usługą MCP hostowaną przez Exa AI bez uwierzytelniania.
-
----
-
 ### question
 
 Zadawaj pytania użytkownikowi podczas wykonywania.

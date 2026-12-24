@@ -230,36 +230,6 @@ OpenCode で利用可能なすべての組み込みツールを次に示しま�
 
 ---
 
-### websearch
-
-ウェブで情報を検索してください。
-
-:::note
-このツールは、OpenCode プロバイダーを使用している場合、または `OPENCODE_ENABLE_EXA` 環境変数が真実の値 (`true` または `1` など) に設定されている場合にのみ使用できます。
-
-OpenCode の起動時に有効にするには:
-
-```bash
-OPENCODE_ENABLE_EXA=1 opencode
-```
-
-:::
-
-```json title="opencode.json" {4}
-{
-  "$schema": "https://opencode.ai/config.json",
-  "permission": {
-    "websearch": "allow"
-  }
-}
-```
-
-Exa AI を使用して Web 検索を実行し、オンラインで関連情報を見つけます。トピックの調査、最新のイベントの検索、またはトレーニングデータのカットオフを超えた情報の収集に役立ちます。
-
-API キーは必要ありません。ツールは認証なしで Exa AI のホストされた MCP サービスに直接接続します。
-
----
-
 ### question
 
 実行中にユーザーに質問します。

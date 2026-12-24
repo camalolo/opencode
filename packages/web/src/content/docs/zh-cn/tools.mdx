@@ -230,36 +230,6 @@ description: 管理 LLM 可以使用的工具。
 
 ---
 
-### websearch
-
-在网络上搜索信息。
-
-:::note
-该工具仅在使用 OpenCode 提供商时，或当 `OPENCODE_ENABLE_EXA` 环境变量设置为任意真值（例如 `true` 或 `1`）时可用。
-
-在启动 OpenCode 时启用：
-
-```bash
-OPENCODE_ENABLE_EXA=1 opencode
-```
-
-:::
-
-```json title="opencode.json" {4}
-{
-  "$schema": "https://opencode.ai/config.json",
-  "permission": {
-    "websearch": "allow"
-  }
-}
-```
-
-使用 Exa AI 进行网络搜索以查找相关信息。适用于研究主题、了解时事动态或获取超出训练数据截止日期的信息。
-
-无需 API 密钥——该工具无需身份验证即可直接连接到 Exa AI 的托管 MCP 服务。
-
----
-
 ### question
 
 在执行过程中向用户提问。
