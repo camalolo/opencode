@@ -166,7 +166,6 @@ export const dict = {
   "ui.tool.list": "سرد",
   "ui.tool.glob": "Glob",
   "ui.tool.grep": "Grep",
-  "ui.tool.webfetch": "جلب الويب",
   "ui.tool.shell": "Shell",
   "ui.tool.patch": "تطبيق رقعة",
   "ui.tool.todos": "المهام",

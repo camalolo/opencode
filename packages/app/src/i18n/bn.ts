@@ -1244,8 +1244,6 @@ export const dict: Record<string, string> = {
   "settings.permissions.tool.lsp.description": "ভাষা সার্ভার প্রশ্ন চালান",
   "settings.permissions.tool.todowrite.title": "Todo Write",
   "settings.permissions.tool.todowrite.description": "করণীয় তালিকা আপডেট করুন",
-  "settings.permissions.tool.webfetch.title": "Web Fetch",
-  "settings.permissions.tool.webfetch.description": "একটি URL থেকে সামগ্রী আনুন",
   "settings.permissions.tool.external_directory.title": "বাহ্যিক ডিরেক্টরি",
   "settings.permissions.tool.external_directory.description": "প্রকল্প ডিরেক্টরির বাইরে ফাইল অ্যাক্সেস করুন",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

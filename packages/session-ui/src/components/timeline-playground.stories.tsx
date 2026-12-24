@@ -389,13 +389,6 @@ const TOOL_SAMPLES = {
     title: "Agent (Writer)",
     metadata: { sessionId: "sub-session-5" },
   },
-  webfetch: {
-    tool: "webfetch",
-    input: { url: "https://solidjs.com/docs/latest/api" },
-    output: "# SolidJS API Reference\n\nCore primitives for building reactive applications...",
-    title: "Fetch https://solidjs.com/docs/latest/api",
-    metadata: {},
-  },
   question: {
     tool: "question",
     input: {

@@ -167,7 +167,6 @@ export const Plugin = define({
               { action: "*", resource: "*", effect: "deny" },
               { action: "grep", resource: "*", effect: "allow" },
               { action: "glob", resource: "*", effect: "allow" },
-              { action: "webfetch", resource: "*", effect: "allow" },
               { action: "read", resource: "*", effect: "allow" },
             ],
             readonlyExternalDirectory,

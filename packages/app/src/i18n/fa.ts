@@ -1247,8 +1247,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "درخواست های سرور زبان را اجرا کنید",
   "settings.permissions.tool.todowrite.title": "Todo Write",
   "settings.permissions.tool.todowrite.description": "لیست کارها را به روز کنید",
-  "settings.permissions.tool.webfetch.title": "واکشی وب",
-  "settings.permissions.tool.webfetch.description": "محتوا را از یک URL واکشی کنید",
   "settings.permissions.tool.external_directory.title": "دایرکتوری خارجی",
   "settings.permissions.tool.external_directory.description": "دسترسی به فایل های خارج از فهرست پروژه",
   "settings.permissions.tool.doom_loop.title": "حلقه عذاب",

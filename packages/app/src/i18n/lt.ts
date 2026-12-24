@@ -1266,8 +1266,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Vykdykite kalbos serverio užklausas",
   "settings.permissions.tool.todowrite.title": "Todo Rašyti",
   "settings.permissions.tool.todowrite.description": "Atnaujinkite darbų sąrašą",
-  "settings.permissions.tool.webfetch.title": "Web Fetch",
-  "settings.permissions.tool.webfetch.description": "Gaukite turinį iš URL",
   "settings.permissions.tool.external_directory.title": "Išorinis katalogas",
   "settings.permissions.tool.external_directory.description": "Pasiekite failus už projekto katalogo ribų",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

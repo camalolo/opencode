@@ -419,7 +419,7 @@ Aynı anda birden fazla aracı kontrol etmek için joker karakterleri de kullana
 
 ### İzinler
 
-Bir agent'ın gerçekleştirebileceği eylemleri yönetmek için izinleri yapılandırabilirsiniz. Şu anda `edit`, `bash` ve `webfetch` araçlarının izinleri şu şekilde yapılandırılabilir:
+Bir agent'ın gerçekleştirebileceği eylemleri yönetmek için izinleri yapılandırabilirsiniz. Şu anda `edit`, `bash` araçlarının izinleri şu şekilde yapılandırılabilir:
 
 - `"ask"` — Agent çalıştırmadan önce onay iste
 - `"allow"` — Onay olmadan tüm işlemlere izin ver
@@ -465,7 +465,6 @@ permission:
     "git diff": allow
     "git log*": allow
     "grep *": allow
-  webfetch: deny
 ---
 
 Only analyze code and suggest changes.

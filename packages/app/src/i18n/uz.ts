@@ -1262,8 +1262,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Til serveri so'rovlarini ishga tushirish",
   "settings.permissions.tool.todowrite.title": "Todo Write",
   "settings.permissions.tool.todowrite.description": "Ishlar ro'yxatini yangilang",
-  "settings.permissions.tool.webfetch.title": "Web Fetch",
-  "settings.permissions.tool.webfetch.description": "URL dan kontentni olish",
   "settings.permissions.tool.external_directory.title": "Tashqi katalog",
   "settings.permissions.tool.external_directory.description": "Loyiha katalogidan tashqaridagi fayllarga kirish",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

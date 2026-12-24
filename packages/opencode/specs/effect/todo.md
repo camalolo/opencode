@@ -237,5 +237,4 @@ Current rules:
   by tightening source schemas one workaround at a time.
 - `fetch` → `HttpClient` — migrate raw fetch callsites when the caller is
   already effectful or being effectified.
-- `Tools` — remaining tool cleanup is narrow: `webfetch` HTML extraction
-  and `shell` raw stream/promise edges.
+- `Tools` — remaining tool cleanup is narrow: `shell` raw stream/promise edges.

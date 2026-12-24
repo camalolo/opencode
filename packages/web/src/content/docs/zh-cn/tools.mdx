@@ -18,8 +18,7 @@ description: 管理 LLM 可以使用的工具。
   "$schema": "https://opencode.ai/config.json",
   "permission": {
     "edit": "deny",
-    "bash": "ask",
-    "webfetch": "allow"
+    "bash": "ask"
   }
 }
 ```
@@ -231,23 +230,6 @@ description: 管理 LLM 可以使用的工具。
 
 ---
 
-### webfetch
-
-获取网页内容。
-
-```json title="opencode.json" {4}
-{
-  "$schema": "https://opencode.ai/config.json",
-  "permission": {
-    "webfetch": "allow"
-  }
-}
-```
-
-允许 LLM 获取并读取网页内容。适用于查阅文档或研究在线资源。
-
----
-
 ### websearch
 
 在网络上搜索信息。
@@ -275,10 +257,6 @@ OPENCODE_ENABLE_EXA=1 opencode
 使用 Exa AI 进行网络搜索以查找相关信息。适用于研究主题、了解时事动态或获取超出训练数据截止日期的信息。
 
 无需 API 密钥——该工具无需身份验证即可直接连接到 Exa AI 的托管 MCP 服务。
-
-:::tip
-当您需要查找信息（发现）时使用 `websearch`，当您需要从特定 URL 获取内容（检索）时使用 `webfetch`。
-:::
 
 ---
 

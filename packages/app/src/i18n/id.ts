@@ -1340,8 +1340,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Jalankan kueri server bahasa",
   "settings.permissions.tool.todowrite.title": "Tulis Tugas",
   "settings.permissions.tool.todowrite.description": "Perbarui daftar tugas",
-  "settings.permissions.tool.webfetch.title": "Web Fetch",
-  "settings.permissions.tool.webfetch.description": "Ambil konten dari URL",
   "settings.permissions.tool.external_directory.title": "Direktori Eksternal",
   "settings.permissions.tool.external_directory.description": "Akses berkas di luar direktori proyek",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

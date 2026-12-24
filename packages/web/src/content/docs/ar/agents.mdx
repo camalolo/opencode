@@ -419,7 +419,7 @@ Provide constructive feedback without making direct changes.
 
 ### الأذونات
 
-يمكنك تهيئة الأذونات لإدارة الإجراءات التي يستطيع الوكيل تنفيذها. حاليا، يمكن تهيئة أذونات أدوات `edit` و `bash` و `webfetch` إلى:
+يمكنك تهيئة الأذونات لإدارة الإجراءات التي يستطيع الوكيل تنفيذها. حاليا، يمكن تهيئة أذونات أدوات `edit` و `bash` إلى:
 
 - `"ask"` — طلب الموافقة قبل تشغيل الأداة
 - `"allow"` — السماح بكل العمليات بدون موافقة
@@ -465,7 +465,6 @@ permission:
     "git diff": allow
     "git log*": allow
     "grep *": allow
-  webfetch: deny
 ---
 
 Only analyze code and suggest changes.

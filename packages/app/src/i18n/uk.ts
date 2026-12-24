@@ -1358,8 +1358,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Виконання запитів мовного сервера",
   "settings.permissions.tool.todowrite.title": "Todo Write",
   "settings.permissions.tool.todowrite.description": "Оновлення списку завдань",
-  "settings.permissions.tool.webfetch.title": "Web Fetch",
-  "settings.permissions.tool.webfetch.description": "Отримання вмісту з URL",
   "settings.permissions.tool.external_directory.title": "Зовнішній каталог",
   "settings.permissions.tool.external_directory.description": "Доступ до файлів за межами каталогу проєкту",
   "settings.permissions.tool.doom_loop.title": "Цикл приреченості",

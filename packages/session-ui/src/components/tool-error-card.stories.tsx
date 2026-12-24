@@ -36,8 +36,8 @@ const samples = [
     error: "grep Regex error: Invalid regular expression: (unterminated group",
   },
   {
-    tool: "webfetch",
-    error: "webfetch Request failed: 502 Bad Gateway",
+    tool: "read",
+    error: "read Request failed: 502 Bad Gateway",
   },
   {
     tool: "question",
@@ -64,7 +64,7 @@ export default {
   argTypes: {
     tool: {
       control: "select",
-      options: ["apply_patch", "bash", "read", "glob", "grep", "webfetch", "question"],
+      options: ["apply_patch", "bash", "read", "glob", "grep", "question"],
     },
     error: {
       control: "text",

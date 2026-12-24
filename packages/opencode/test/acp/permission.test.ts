@@ -188,23 +188,22 @@ describe("acp permissions", () => {
     await createSession(harness.session, "ses_a")
 
     harness.subscription.handle(
-      permissionAsked("ses_a", "perm_fetch", {
-        permission: "webfetch",
+      permissionAsked("ses_a", "perm_grep", {
+        permission: "grep",
         metadata: {
-          url: "https://example.com/docs",
-          format: "markdown",
+          pattern: "TODO",
         },
         tool: { messageID: "msg_1", callID: "call_1" },
       }),
     )
 
-    await pollUntil(() => harness.replies.length === 1, "webfetch permission was never replied")
+    await pollUntil(() => harness.replies.length === 1, "grep permission was never replied")
 
     expect(harness.requests[0]?.toolCall).toMatchObject({
       toolCallId: "call_1",
-      title: "https://example.com/docs",
-      kind: "fetch",
-      rawInput: { url: "https://example.com/docs", format: "markdown" },
+      title: "TODO",
+      kind: "search",
+      rawInput: { pattern: "TODO" },
     })
   })
 

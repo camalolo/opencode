@@ -12,7 +12,6 @@ import { QuestionTool } from "./question"
 import { ReadTool } from "./read"
 import { SkillTool } from "./skill"
 import { TodoWriteTool } from "./todowrite"
-import { WebFetchTool } from "./webfetch"
 import { WriteTool } from "./write"
 
 /**
@@ -42,7 +41,6 @@ export const node = makeLocationNode({
     ReadTool.node,
     SkillTool.node,
     TodoWriteTool.node,
-    WebFetchTool.node,
     WriteTool.node,
   ],
 })

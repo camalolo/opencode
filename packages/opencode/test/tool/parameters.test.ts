@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { Result, Schema } from "effect"
+import { Effect, Result, Schema } from "effect"
 import { ToolJsonSchema } from "../../src/tool/json-schema"
 
 // Each tool exports its parameters schema at module scope so this test can
@@ -25,7 +25,6 @@ import { Parameters as ShowImage } from "../../src/tool/show-image"
 import { Parameters as Skill } from "../../src/tool/skill"
 import { Parameters as Task } from "../../src/tool/task"
 import { Parameters as Todo } from "../../src/tool/todo"
-import { Parameters as WebFetch } from "../../src/tool/webfetch"
 import { Parameters as Write } from "../../src/tool/write"
 
 const parse = <S extends Schema.Decoder<unknown>>(schema: S, input: unknown): S["Type"] =>
@@ -54,7 +53,6 @@ describe("tool parameters", () => {
     test("skill", () => expect(toJsonSchema(Skill)).toMatchSnapshot())
     test("task", () => expect(toJsonSchema(Task)).toMatchSnapshot())
     test("todo", () => expect(toJsonSchema(Todo)).toMatchSnapshot())
-    test("webfetch", () => expect(toJsonSchema(WebFetch)).toMatchSnapshot())
     test("write", () => expect(toJsonSchema(Write)).toMatchSnapshot())
 
     test("inlines named child schemas for provider compatibility", () => {
@@ -88,10 +86,15 @@ describe("tool parameters", () => {
     })
 
     test("does not expose defaulted optional keys as nullable", () => {
-      expect(toJsonSchema(WebFetch)).toMatchObject({
+      const Defaulted = Schema.Struct({
+        format: Schema.Literals(["text", "markdown", "html"])
+          .annotate({ default: "markdown" })
+          .pipe(Schema.withDecodingDefault(Effect.succeed("markdown" as const))),
+      })
+      expect(toJsonSchema(Defaulted)).toMatchObject({
         properties: { format: { type: "string", enum: ["text", "markdown", "html"], default: "markdown" } },
       })
-      expect(toJsonSchema(WebFetch).properties?.format).not.toHaveProperty("anyOf")
+      expect(toJsonSchema(Defaulted).properties?.format).not.toHaveProperty("anyOf")
     })
   })
 
@@ -314,19 +317,6 @@ describe("tool parameters", () => {
     })
     test("rejects missing todos", () => {
       expect(accepts(Todo, {})).toBe(false)
-    })
-  })
-
-  describe("webfetch", () => {
-    test("defaults omitted format to markdown", () => {
-      expect(parse(WebFetch, { url: "https://example.com" })).toEqual({
-        url: "https://example.com",
-        format: "markdown",
-      })
-      expect(parse(WebFetch, { url: "https://example.com", format: undefined })).toEqual({
-        url: "https://example.com",
-        format: "markdown",
-      })
     })
   })
 

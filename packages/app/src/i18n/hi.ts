@@ -1256,8 +1256,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "भाषा सर्वर क्वेरी चलाएँ",
   "settings.permissions.tool.todowrite.title": "Todo Write",
   "settings.permissions.tool.todowrite.description": "कार्य सूची अद्यतन करें",
-  "settings.permissions.tool.webfetch.title": "Web Fetch",
-  "settings.permissions.tool.webfetch.description": "URL से सामग्री प्राप्त करें",
   "settings.permissions.tool.external_directory.title": "बाह्य निर्देशिका",
   "settings.permissions.tool.external_directory.description": "प्रोजेक्ट निर्देशिका के बाहर फ़ाइलों तक पहुँचें",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

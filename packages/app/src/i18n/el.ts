@@ -1265,8 +1265,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Ερωτήματα διακομιστή γλώσσας εκτέλεσης",
   "settings.permissions.tool.todowrite.title": "Todo Write",
   "settings.permissions.tool.todowrite.description": "Ενημέρωση της λίστας εργασιών",
-  "settings.permissions.tool.webfetch.title": "Λήψη Ιστού",
-  "settings.permissions.tool.webfetch.description": "Λήψη περιεχομένου από ένα URL",
   "settings.permissions.tool.external_directory.title": "Εξωτερικός κατάλογος",
   "settings.permissions.tool.external_directory.description": "Πρόσβαση σε αρχεία εκτός του καταλόγου του έργου",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

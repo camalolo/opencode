@@ -1257,8 +1257,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "زبان کے سرور کے سوالات چلائیں۔",
   "settings.permissions.tool.todowrite.title": "ٹوڈو لکھیں۔",
   "settings.permissions.tool.todowrite.description": "ٹوڈو لسٹ کو اپ ڈیٹ کریں۔",
-  "settings.permissions.tool.webfetch.title": "ویب بازیافت",
-  "settings.permissions.tool.webfetch.description": "URL سے مواد حاصل کریں۔",
   "settings.permissions.tool.external_directory.title": "بیرونی ڈائریکٹری",
   "settings.permissions.tool.external_directory.description": "پروجیکٹ ڈائرکٹری سے باہر فائلوں تک رسائی حاصل کریں۔",
   "settings.permissions.tool.doom_loop.title": "ڈوم لوپ",

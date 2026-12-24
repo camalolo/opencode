@@ -1251,8 +1251,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Dil serweriniň talaplaryny işlediň",
   "settings.permissions.tool.todowrite.title": "Todo ýaz",
   "settings.permissions.tool.todowrite.description": "Todo sanawyny täzeläň",
-  "settings.permissions.tool.webfetch.title": "Web Fetch",
-  "settings.permissions.tool.webfetch.description": "Mazmuny URL-den alyň",
   "settings.permissions.tool.external_directory.title": "Daşarky katalog",
   "settings.permissions.tool.external_directory.description": "Taslama bukjasynyň daşyndaky faýllara giriň",
   "settings.permissions.tool.doom_loop.title": "Doom aýlawy",

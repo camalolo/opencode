@@ -1258,8 +1258,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Стартувај јазични прашања за серверот",
   "settings.permissions.tool.todowrite.title": "Todo Напиши",
   "settings.permissions.tool.todowrite.description": "Ажурирајте го списокот со задачи",
-  "settings.permissions.tool.webfetch.title": "Веб Преземи",
-  "settings.permissions.tool.webfetch.description": "Преземи содржина од URL",
   "settings.permissions.tool.external_directory.title": "Надворешен директориум",
   "settings.permissions.tool.external_directory.description": "Пристап до датотеки надвор од директориумот на проектот",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

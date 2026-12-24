@@ -1066,8 +1066,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Kjør språkserverforespørsler",
   "settings.permissions.tool.todowrite.title": "Skriv gjøremål",
   "settings.permissions.tool.todowrite.description": "Oppdater gjøremålslisten",
-  "settings.permissions.tool.webfetch.title": "Webhenting",
-  "settings.permissions.tool.webfetch.description": "Hent innhold fra en URL",
   "settings.permissions.tool.external_directory.title": "Ekstern mappe",
   "settings.permissions.tool.external_directory.description": "Få tilgang til filer utenfor prosjektmappen",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

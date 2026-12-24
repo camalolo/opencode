@@ -1261,8 +1261,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Chạy truy vấn máy chủ ngôn ngữ",
   "settings.permissions.tool.todowrite.title": "Ghi việc cần làm",
   "settings.permissions.tool.todowrite.description": "Cập nhật danh sách việc cần làm",
-  "settings.permissions.tool.webfetch.title": "Tìm nạp web",
-  "settings.permissions.tool.webfetch.description": "Tìm nạp nội dung từ URL",
   "settings.permissions.tool.external_directory.title": "Thư mục bên ngoài",
   "settings.permissions.tool.external_directory.description": "Truy cập các tệp bên ngoài thư mục dự án",
   "settings.permissions.tool.doom_loop.title": "Vòng lặp vô hạn",

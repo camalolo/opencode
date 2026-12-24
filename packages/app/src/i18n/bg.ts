@@ -1261,8 +1261,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Изпълнявайте заявки за езиков сървър",
   "settings.permissions.tool.todowrite.title": "Todo Write",
   "settings.permissions.tool.todowrite.description": "Актуализирайте списъка със задачи",
-  "settings.permissions.tool.webfetch.title": "Web Fetch",
-  "settings.permissions.tool.webfetch.description": "Извличане на съдържание от URL",
   "settings.permissions.tool.external_directory.title": "Външен указател",
   "settings.permissions.tool.external_directory.description": "Достъп до файлове извън директорията на проекта",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

@@ -1272,8 +1272,6 @@ export const dict: Record<string, string> = {
   "settings.permissions.tool.lsp.description": "སྐད་ཡིག་སར་བར་གྱི་འདྲི་དཔྱད་ཚུ་གཡོག་བཀོལ།",
   "settings.permissions.tool.todowrite.title": "Todo Write།",
   "settings.permissions.tool.todowrite.description": "འབད་དགོ་པའི་ཐོ་ཡིག་དུས་མཐུན་བཟོ།",
-  "settings.permissions.tool.webfetch.title": "Web Fetch།",
-  "settings.permissions.tool.webfetch.description": "URLནང་ལས་ནང་དོན་ལེན།",
   "settings.permissions.tool.external_directory.title": "ཕྱིའི་སྣོད་ཐོ།",
   "settings.permissions.tool.external_directory.description": "ལས་འགུལ་སྣོད་ཐོའི་ཕྱི་ཁར་ཡིག་སྣོད་ཚུ་འཛུལ་སྤྱོད་འབད།",
   "settings.permissions.tool.doom_loop.title": "Doom Loop།",

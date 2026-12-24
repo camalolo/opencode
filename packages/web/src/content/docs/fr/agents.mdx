@@ -420,7 +420,7 @@ Vous pouvez également utiliser des caractères génériques pour contrôler plu
 
 ### Autorisations
 
-Vous pouvez configurer des autorisations pour gérer les actions qu'un agent peut effectuer. Actuellement, les autorisations pour les outils `edit`, `bash` et `webfetch` peuvent être configurées pour :
+Vous pouvez configurer des autorisations pour gérer les actions qu'un agent peut effectuer. Actuellement, les autorisations pour les outils `edit`, `bash` peuvent être configurées pour :
 
 - `"ask"` — Demander l'approbation avant d'exécuter l'outil
 - `"allow"` — Autoriser toutes les opérations sans approbation
@@ -466,7 +466,6 @@ permission:
     "git diff": allow
     "git log*": allow
     "grep *": allow
-  webfetch: deny
 ---
 
 Only analyze code and suggest changes.

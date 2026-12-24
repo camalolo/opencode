@@ -1152,8 +1152,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Suorita kielipalvelinkyselyt",
   "settings.permissions.tool.todowrite.title": "Tehtävälistan päivitys",
   "settings.permissions.tool.todowrite.description": "Päivitä tehtävälista",
-  "settings.permissions.tool.webfetch.title": "Web Fetch",
-  "settings.permissions.tool.webfetch.description": "Nouda sisältöä URL-osoitteesta",
   "settings.permissions.tool.external_directory.title": "Ulkoinen hakemisto",
   "settings.permissions.tool.external_directory.description": "Käytä tiedostoja projektihakemiston ulkopuolella",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

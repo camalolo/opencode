@@ -419,7 +419,7 @@ Također možete koristiti zamjenske znakove za kontrolu više alata odjednom. N
 
 ### Dozvole
 
-Možete konfigurirati dozvole za upravljanje radnjama koje agent može poduzeti. Trenutno se dozvole za alate `edit`, `bash` i `webfetch` mogu konfigurirati na:
+Možete konfigurirati dozvole za upravljanje radnjama koje agent može poduzeti. Trenutno se dozvole za alate `edit`, `bash` mogu konfigurirati na:
 
 - `"ask"` — Zatražite odobrenje prije pokretanja alata
 - `"allow"` — Dozvoli sve operacije bez odobrenja
@@ -465,7 +465,6 @@ permission:
     "git diff": allow
     "git log*": allow
     "grep *": allow
-  webfetch: deny
 ---
 
 Only analyze code and suggest changes.

@@ -1257,8 +1257,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Գործարկել լեզվի սերվերի հարցումները",
   "settings.permissions.tool.todowrite.title": "Todo Write",
   "settings.permissions.tool.todowrite.description": "Թարմացնել անելիքների ցուցակը",
-  "settings.permissions.tool.webfetch.title": "Վեբ առբերում",
-  "settings.permissions.tool.webfetch.description": "Առբերել բովանդակությունը URL-ից",
   "settings.permissions.tool.external_directory.title": "Արտաքին գրացուցակ",
   "settings.permissions.tool.external_directory.description": "Մուտք գործեք ֆայլեր նախագծի գրացուցակից դուրս",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

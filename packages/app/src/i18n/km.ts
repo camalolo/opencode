@@ -1243,8 +1243,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "ដំណើរការសំណួរម៉ាស៊ីនមេភាសា",
   "settings.permissions.tool.todowrite.title": "Todo Write",
   "settings.permissions.tool.todowrite.description": "ធ្វើបច្ចុប្បន្នភាពបញ្ជីការងារត្រូវធ្វើ",
-  "settings.permissions.tool.webfetch.title": "ការទាញយកគេហទំព័រ",
-  "settings.permissions.tool.webfetch.description": "ទាញយកមាតិកាពី URL",
   "settings.permissions.tool.external_directory.title": "ថតខាងក្រៅ",
   "settings.permissions.tool.external_directory.description": "ចូលប្រើឯកសារនៅខាងក្រៅថតគម្រោង",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

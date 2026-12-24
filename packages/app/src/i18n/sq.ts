@@ -1255,8 +1255,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Drejtoni pyetjet e serverit të gjuhës",
   "settings.permissions.tool.todowrite.title": "Todo Shkruani",
   "settings.permissions.tool.todowrite.description": "Përditësoni listën e detyrave",
-  "settings.permissions.tool.webfetch.title": "Marrja në ueb",
-  "settings.permissions.tool.webfetch.description": "Merr përmbajtje nga një URL",
   "settings.permissions.tool.external_directory.title": "Drejtoria e jashtme",
   "settings.permissions.tool.external_directory.description": "Qasni skedarët jashtë drejtorisë së projektit",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

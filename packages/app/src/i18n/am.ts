@@ -1222,8 +1222,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "የቋንቋ አገልጋይ ጥያቄዎችን አሂድ",
   "settings.permissions.tool.todowrite.title": "Todo Write",
   "settings.permissions.tool.todowrite.description": "የሚከናወኑ ሥራዎችን ዝርዝር ያዘምኑ",
-  "settings.permissions.tool.webfetch.title": "ድር ፈልጎ",
-  "settings.permissions.tool.webfetch.description": "ይዘትን ከURL አምጣ",
   "settings.permissions.tool.external_directory.title": "የውጭ ማውጫ",
   "settings.permissions.tool.external_directory.description": "ፋይሎችን ከፕሮጀክት ማውጫ ውጭ ይድረሱ",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

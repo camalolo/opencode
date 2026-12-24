@@ -420,7 +420,7 @@ Você também pode usar curingas para controlar várias ferramentas ao mesmo tem
 
 ### Permissões
 
-Você pode configurar permissões para gerenciar quais ações um agente pode realizar. Atualmente, as permissões para as ferramentas `edit`, `bash` e `webfetch` podem ser configuradas para:
+Você pode configurar permissões para gerenciar quais ações um agente pode realizar. Atualmente, as permissões para as ferramentas `edit`, `bash` podem ser configuradas para:
 
 - `"ask"` — Solicitar aprovação antes de executar a ferramenta
 - `"allow"` — Permitir todas as operações sem aprovação
@@ -466,7 +466,6 @@ permission:
     "git diff": allow
     "git log*": allow
     "grep *": allow
-  webfetch: deny
 ---
 
 Apenas analise o código e sugira alterações.

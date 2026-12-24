@@ -21,7 +21,6 @@ import { Database } from "@opencode-ai/core/database/database"
 import { SearchIndex } from "@opencode-ai/core/session/search-index"
 import { SearchDatabase } from "@opencode-ai/core/database/search-database"
 import { TodoWriteTool } from "./todo"
-import { WebFetchTool } from "./webfetch"
 import { WriteTool } from "./write"
 import { InvalidTool } from "./invalid"
 import { SkillTool } from "./skill"
@@ -115,7 +114,6 @@ const layer = Layer.effect(
     const todo = yield* TodoWriteTool
     const lsptool = yield* LspTool
     const plan = yield* PlanExitTool
-    const webfetch = yield* WebFetchTool
     const shell = yield* ShellTool
     const globtool = yield* GlobTool
     const writetool = yield* WriteTool
@@ -242,7 +240,6 @@ const layer = Layer.effect(
           edit: Tool.init(edit),
           write: Tool.init(writetool),
           task: Tool.init(task),
-          fetch: Tool.init(webfetch),
           todo: Tool.init(todo),
           skill: Tool.init(skilltool),
           sleepUntil: Tool.init(sleepUntilTool),
@@ -272,7 +269,6 @@ const layer = Layer.effect(
             tool.edit,
             tool.write,
             tool.task,
-            tool.fetch,
             tool.todo,
             tool.skill,
             tool.sleepUntil,

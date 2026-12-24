@@ -137,7 +137,6 @@ I permessi di OpenCode sono indicizzati per nome dello strumento, piu' un paio d
 - `task` — avvio subagenti (corrisponde al tipo di subagente)
 - `skill` — caricamento di una skill (corrisponde al nome della skill)
 - `lsp` — esecuzione query LSP (attualmente non granulare)
-- `webfetch` — fetch di un URL (corrisponde all'URL)
 - `websearch` — ricerca web (corrisponde alla query)
 - `external_directory` — si attiva quando uno strumento tocca percorsi fuori dalla working directory del progetto
 - `doom_loop` — si attiva quando la stessa chiamata a uno strumento si ripete 3 volte con input identico
@@ -224,7 +223,6 @@ mode: subagent
 permission:
   edit: deny
   bash: ask
-  webfetch: deny
 ---
 
 Only analyze code and suggest changes.

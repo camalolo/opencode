@@ -1177,8 +1177,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Esegui query sul server di linguaggio",
   "settings.permissions.tool.todowrite.title": "Scrittura attività",
   "settings.permissions.tool.todowrite.description": "Aggiorna l'elenco delle attività",
-  "settings.permissions.tool.webfetch.title": "Recupero dal web",
-  "settings.permissions.tool.webfetch.description": "Recupera contenuto da un URL",
   "settings.permissions.tool.external_directory.title": "Directory esterna",
   "settings.permissions.tool.external_directory.description": "Accedi ai file all'esterno della directory del progetto",
   "settings.permissions.tool.doom_loop.title": "Ciclo ripetitivo",

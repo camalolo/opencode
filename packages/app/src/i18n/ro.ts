@@ -1255,8 +1255,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Rulează interogări către serverul de limbaj",
   "settings.permissions.tool.todowrite.title": "Scriere Todo",
   "settings.permissions.tool.todowrite.description": "Actualizează lista de sarcini",
-  "settings.permissions.tool.webfetch.title": "Preluare web",
-  "settings.permissions.tool.webfetch.description": "Preia conținut de la un URL",
   "settings.permissions.tool.external_directory.title": "Director extern",
   "settings.permissions.tool.external_directory.description": "Accesează fișiere din afara directorului proiectului",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

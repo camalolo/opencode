@@ -18,8 +18,7 @@ description: LLM が使用できるツールを管理します。
   "$schema": "https://opencode.ai/config.json",
   "permission": {
     "edit": "deny",
-    "bash": "ask",
-    "webfetch": "allow"
+    "bash": "ask"
   }
 }
 ```
@@ -231,23 +230,6 @@ OpenCode で利用可能なすべての組み込みツールを次に示しま�
 
 ---
 
-### webfetch
-
-Web コンテンツを取得します。
-
-```json title="opencode.json" {4}
-{
-  "$schema": "https://opencode.ai/config.json",
-  "permission": {
-    "webfetch": "allow"
-  }
-}
-```
-
-LLM が Web ページをフェッチして読み取ることを許可します。ドキュメントの検索やオンラインリソースの調査に役立ちます。
-
----
-
 ### websearch
 
 ウェブで情報を検索してください。
@@ -275,10 +257,6 @@ OPENCODE_ENABLE_EXA=1 opencode
 Exa AI を使用して Web 検索を実行し、オンラインで関連情報を見つけます。トピックの調査、最新のイベントの検索、またはトレーニングデータのカットオフを超えた情報の収集に役立ちます。
 
 API キーは必要ありません。ツールは認証なしで Exa AI のホストされた MCP サービスに直接接続します。
-
-:::tip
-情報を見つける必要がある場合 (検出)、`websearch` を使用し、特定の URL からコンテンツを取得する必要がある場合 (取得) は `webfetch` を使用します。
-:::
 
 ---
 

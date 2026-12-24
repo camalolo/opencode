@@ -1253,8 +1253,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Kör språkserverfrågor",
   "settings.permissions.tool.todowrite.title": "Skriv att göra-lista",
   "settings.permissions.tool.todowrite.description": "Uppdatera att göra-listan",
-  "settings.permissions.tool.webfetch.title": "Webbhämtning",
-  "settings.permissions.tool.webfetch.description": "Hämta innehåll från en URL",
   "settings.permissions.tool.external_directory.title": "Extern katalog",
   "settings.permissions.tool.external_directory.description": "Få åtkomst till filer utanför projektkatalogen",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

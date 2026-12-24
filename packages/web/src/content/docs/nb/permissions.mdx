@@ -137,7 +137,6 @@ OpenCode-tillatelser tastes inn etter verktøynavn, pluss et par sikkerhetsvakte
 - `task` — start av subagenter (tilsvarer subagenttypen)
 - `skill` — laster en ferdighet (tilsvarer navnet på ferdigheten)
 - `lsp` — kjører LSP-spørringer (for øyeblikket ikke-granulære)
-- `webfetch` — henter en URL (tilsvarer URL)
 - `websearch` - nettsøk (samsvarer med søket)
 - `external_directory` - utløses når et verktøy berører stier utenfor prosjektets arbeidskatalog
 - `doom_loop` — utløses når det samme verktøykallet gjentas 3 ganger med identisk inndata
@@ -224,7 +223,6 @@ mode: subagent
 permission:
   edit: deny
   bash: ask
-  webfetch: deny
 ---
 
 Only analyze code and suggest changes.

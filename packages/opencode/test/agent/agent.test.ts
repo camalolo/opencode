@@ -477,10 +477,10 @@ it.instance("default permission includes doom_loop and external_directory as ask
   }),
 )
 
-it.instance("webfetch is allowed by default", () =>
+it.instance("webfetch is denied by default", () =>
   Effect.gen(function* () {
-    const build = yield* load((svc) => svc.get("build"))
-    expect(evalPerm(build, "webfetch")).toBe("allow")
+    const explore = yield* load((svc) => svc.get("explore"))
+    expect(evalPerm(explore, "webfetch")).toBe("deny")
   }),
 )
 

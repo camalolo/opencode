@@ -143,7 +143,6 @@ export const dict = {
   "ui.tool.glob": "Glob",
   "ui.tool.grep": "Grep",
   "ui.tool.task": "កិច្ចការ",
-  "ui.tool.webfetch": "Webfetch",
   "ui.tool.shell": "សែល",
   "ui.tool.patch": "បំណះ",
   "ui.tool.todos": "ការងារត្រូវធ្វើ",

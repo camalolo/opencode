@@ -1263,8 +1263,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Voer taalserverquery's uit",
   "settings.permissions.tool.todowrite.title": "Taken schrijven",
   "settings.permissions.tool.todowrite.description": "Werk de takenlijst bij",
-  "settings.permissions.tool.webfetch.title": "Web ophalen",
-  "settings.permissions.tool.webfetch.description": "Haal inhoud op van een URL",
   "settings.permissions.tool.external_directory.title": "Externe map",
   "settings.permissions.tool.external_directory.description": "Toegang tot bestanden buiten de projectmap",
   "settings.permissions.tool.doom_loop.title": "Doom-lus",

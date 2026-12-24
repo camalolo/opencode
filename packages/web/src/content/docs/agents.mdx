@@ -440,7 +440,6 @@ The available permission keys are:
 | `task`               | `task`                                                           |
 | `external_directory` | Any tool that reads or writes files outside the project worktree |
 | `todowrite`          | `todowrite`, `todoread`                                          |
-| `webfetch`           | `webfetch`                                                       |
 | `websearch`          | `websearch`                                                      |
 | `lsp`                | `lsp`                                                            |
 | `skill`              | `skill`                                                          |
@@ -493,7 +492,6 @@ permission:
     "git diff": allow
     "git log*": allow
     "grep *": allow
-  webfetch: deny
 ---
 
 Only analyze code and suggest changes.

@@ -18,8 +18,7 @@ description: LLM이 사용할 수 있는 도구를 관리합니다.
   "$schema": "https://opencode.ai/config.json",
   "permission": {
     "edit": "deny",
-    "bash": "ask",
-    "webfetch": "allow"
+    "bash": "ask"
   }
 }
 ```
@@ -231,23 +230,6 @@ LSP 서버가 프로젝트에 사용할 수 있는 구성하려면 [LSP Servers]
 
 ---
 
-#### webfetch
-
-Fetch 웹 콘텐츠.
-
-```json title="opencode.json" {4}
-{
-  "$schema": "https://opencode.ai/config.json",
-  "permission": {
-    "webfetch": "allow"
-  }
-}
-```
-
-LLM을 fetch 및 웹 페이지를 읽을 수 있습니다. 온라인 리소스를 찾는 데 도움이 되는 문서 또는 연구
-
----
-
 #### websearch
 
 웹 검색
@@ -275,10 +257,6 @@ OPENCODE_ENABLE_EXA=1 opencode
 Exa AI를 사용하여 웹 검색을 수행하여 관련 정보를 온라인으로 찾으십시오. 연구 주제에 유용한, 현재 이벤트를 찾는, 또는 훈련 데이터 차단을 넘어 정보를 수집.
 
 API 키가 필요하지 않습니다 - 도구는 인증없이 Exa AI의 호스팅 MCP 서비스에 직접 연결됩니다.
-
-:::tip
-`websearch`를 사용하면 특정 URL (retrieval)에서 콘텐츠를 검색해야합니다.
-:::
 
 ---
 

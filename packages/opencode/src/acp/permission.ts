@@ -142,9 +142,6 @@ function permissionTitle(toolName: string, input: ToolInput) {
     case "external_directory":
       return stringValue(input.description) ?? stringValue(input.command) ?? stringValue(input.parentDir)
 
-    case "webfetch":
-      return stringValue(input.url)
-
     case "grep":
     case "glob":
       return stringValue(input.pattern)

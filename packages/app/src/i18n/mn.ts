@@ -1260,8 +1260,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Хэлний серверийн асуулга ажиллуулах",
   "settings.permissions.tool.todowrite.title": "Бичих",
   "settings.permissions.tool.todowrite.description": "Хийх ажлын жагсаалтыг шинэчил",
-  "settings.permissions.tool.webfetch.title": "Web Fetch",
-  "settings.permissions.tool.webfetch.description": "URL-аас контент татах",
   "settings.permissions.tool.external_directory.title": "Гадаад лавлах",
   "settings.permissions.tool.external_directory.description": "Төслийн лавлахаас гадуур файлд хандах",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

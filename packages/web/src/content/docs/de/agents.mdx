@@ -406,7 +406,7 @@ Sie können Platzhalter auch verwenden, um mehrere Werkzeuge gleichzeitig zu ste
 
 ### Berechtigungen
 
-Sie können Berechtigungen konfigurieren, um zu verwalten, welche Aktionen ein Agent ausführen kann. Derzeit können die Berechtigungen für die Tools `edit`, `bash` und `webfetch` wie folgt konfiguriert werden:
+Sie können Berechtigungen konfigurieren, um zu verwalten, welche Aktionen ein Agent ausführen kann. Derzeit können die Berechtigungen für die Tools `edit`, `bash` wie folgt konfiguriert werden:
 
 - `"ask"` – Bitten Sie um Genehmigung, bevor Sie das Tool ausführen
 - `"allow"` – Alle Vorgänge ohne Genehmigung zulassen
@@ -452,7 +452,6 @@ permission:
     "git diff": allow
     "git log*": allow
     "grep *": allow
-  webfetch: deny
 ---
 
 Only analyze code and suggest changes.

@@ -1267,8 +1267,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "ဘာသာစကားဆာဗာ မေးမြန်းချက်များကို လုပ်ဆောင်ပါ။",
   "settings.permissions.tool.todowrite.title": "Todo ရေးပါ။",
   "settings.permissions.tool.todowrite.description": "လုပ်စရာစာရင်းကို အပ်ဒိတ်လုပ်ပါ။",
-  "settings.permissions.tool.webfetch.title": "ဝဘ်ထုတ်ယူမှု",
-  "settings.permissions.tool.webfetch.description": "URL တစ်ခုမှ အကြောင်းအရာကို ရယူပါ။",
   "settings.permissions.tool.external_directory.title": "ပြင်ပလမ်းညွှန်",
   "settings.permissions.tool.external_directory.description": "ပရောဂျက်လမ်းညွှန်မှ ဖိုင်များကို ဝင်ရောက်ကြည့်ရှုပါ။",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

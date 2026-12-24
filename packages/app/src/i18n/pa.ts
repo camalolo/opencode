@@ -1253,8 +1253,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "بولی دے سرور دے سوالاں نوں چلاؤ",
   "settings.permissions.tool.todowrite.title": "ٹوڈو لکھنا",
   "settings.permissions.tool.todowrite.description": "ٹوڈو لسٹ نوں اپ ڈیٹ کرو",
-  "settings.permissions.tool.webfetch.title": "ویب فیچ",
-  "settings.permissions.tool.webfetch.description": "URL توں مواد لیاو",
   "settings.permissions.tool.external_directory.title": "باہرلی ڈائریکٹری",
   "settings.permissions.tool.external_directory.description":
     "پروجیکٹ ڈائریکٹری توں باہر دیاں فائلاں تک رسائی حاصل کرو",

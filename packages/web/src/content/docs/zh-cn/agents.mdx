@@ -419,7 +419,7 @@ OpenCode 配置中的模型 ID 使用 `provider/model-id` 格式。例如，如�
 
 ### 权限
 
-您可以配置权限来管理代理可以执行的操作。目前，`edit`、`bash` 和 `webfetch` 工具的权限可以配置为：
+您可以配置权限来管理代理可以执行的操作。目前，`edit`、`bash` 工具的权限可以配置为：
 
 - `"ask"` — 运行工具前提示审批
 - `"allow"` — 允许所有操作，无需审批
@@ -465,7 +465,6 @@ permission:
     "git diff": allow
     "git log*": allow
     "grep *": allow
-  webfetch: deny
 ---
 
 Only analyze code and suggest changes.

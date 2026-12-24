@@ -1253,8 +1253,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Spúšťať dotazy na jazykový server",
   "settings.permissions.tool.todowrite.title": "Zápis do zoznamu úloh",
   "settings.permissions.tool.todowrite.description": "Aktualizovať zoznam úloh",
-  "settings.permissions.tool.webfetch.title": "Načítať z webu",
-  "settings.permissions.tool.webfetch.description": "Načítať obsah z URL",
   "settings.permissions.tool.external_directory.title": "Externý adresár",
   "settings.permissions.tool.external_directory.description": "Prístup k súborom mimo projektového adresára",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

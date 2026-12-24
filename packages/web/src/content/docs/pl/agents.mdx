@@ -419,7 +419,7 @@ Możesz także używać symboli wieloznacznych (wildcards), aby kontrolować wie
 
 ### Permissions (Uprawnienia)
 
-Możesz skonfigurować uprawnienia dla potencjalnie wrażliwych działań wykonywanych przez agenta. Obecnie obsługiwane dla narzędzi `edit`, `bash` i `webfetch`:
+Możesz skonfigurować uprawnienia dla potencjalnie wrażliwych działań wykonywanych przez agenta. Obecnie obsługiwane dla narzędzi `edit`, `bash`:
 
 - `"ask"` — Pytaj o zatwierdzenie przed użyciem narzędzia
 - `"allow"` — Zezwalaj na użycie bez zatwierdzenia
@@ -465,7 +465,6 @@ permission:
     "git diff": allow
     "git log*": allow
     "grep *": allow
-  webfetch: deny
 ---
 
 Only analyze code and suggest changes.

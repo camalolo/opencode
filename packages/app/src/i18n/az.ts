@@ -1261,8 +1261,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Dil server sorğularını işlət",
   "settings.permissions.tool.todowrite.title": "Tapşırıq yaz",
   "settings.permissions.tool.todowrite.description": "Tapşırıq siyahısını yenilə",
-  "settings.permissions.tool.webfetch.title": "Veb əldə et",
-  "settings.permissions.tool.webfetch.description": "URL-dən məzmun əldə et",
   "settings.permissions.tool.external_directory.title": "Xarici qovluq",
   "settings.permissions.tool.external_directory.description": "Layihə qovluğundan kənardakı fayllara daxil ol",
   "settings.permissions.tool.doom_loop.title": "Sonsuz dövr",

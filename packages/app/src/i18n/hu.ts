@@ -1262,8 +1262,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Nyelvi szerver lekérdezések futtatása",
   "settings.permissions.tool.todowrite.title": "Todo Write",
   "settings.permissions.tool.todowrite.description": "Frissítse a teendők listáját",
-  "settings.permissions.tool.webfetch.title": "Web Fetch",
-  "settings.permissions.tool.webfetch.description": "Tartalom lekérése URL-ről",
   "settings.permissions.tool.external_directory.title": "Külső címtár",
   "settings.permissions.tool.external_directory.description": "Hozzáférés a projektkönyvtáron kívüli fájlokhoz",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

@@ -1240,8 +1240,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "ດໍາເນີນການສອບຖາມເຊີບເວີພາສາ",
   "settings.permissions.tool.todowrite.title": "Todo ຂຽນ",
   "settings.permissions.tool.todowrite.description": "ອັບເດດລາຍການທີ່ຕ້ອງເຮັດ",
-  "settings.permissions.tool.webfetch.title": "ການດຶງຂໍ້ມູນເວັບ",
-  "settings.permissions.tool.webfetch.description": "ເອົາເນື້ອຫາຈາກ URL",
   "settings.permissions.tool.external_directory.title": "ໄດເລກະທໍລີພາຍນອກ",
   "settings.permissions.tool.external_directory.description": "ເຂົ້າເຖິງໄຟລ໌ນອກໄດເລກະທໍລີໂຄງການ",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

@@ -1268,8 +1268,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "ލޭންގުއޭޖް ސަރވަރ ކިއުއަރީތައް ހިންގުން",
   "settings.permissions.tool.todowrite.title": "ޓޯޑޯ ރައިޓް",
   "settings.permissions.tool.todowrite.description": "ޓޯޑޯ ލިސްޓް އަޕްޑޭޓް ކުރާށެވެ",
-  "settings.permissions.tool.webfetch.title": "ވެބް ފެޗް",
-  "settings.permissions.tool.webfetch.description": "URL އިން ކޮންޓެންޓް ހޯދުން",
   "settings.permissions.tool.external_directory.title": "އެކްސްޓަރނަލް ޑައިރެކްޓަރީ",
   "settings.permissions.tool.external_directory.description":
     "ޕްރޮޖެކްޓް ޑައިރެކްޓަރީން ބޭރުގައި ހުންނަ ފައިލްތަކަށް ވަދެވޭނެއެވެ",

@@ -202,7 +202,7 @@ function turn(index: number): Message[] {
       ? [toolPart(index, 8, "apply_patch", { files: [`src/generated/patch-${index}.ts`] }, 620)]
       : []),
     ...(index % 7 === 0 ? [toolPart(index, 4, "bash", { command: "bun typecheck" }, 620)] : []),
-    ...(index % 10 === 0 ? [toolPart(index, 9, "webfetch", { url: "https://example.com/docs/sample" }, 120)] : []),
+    ...(index % 10 === 0 ? [toolPart(index, 9, "read", { filePath: "src/docs/sample.ts" }, 120)] : []),
     ...(index % 13 === 0
       ? [
           toolPart(

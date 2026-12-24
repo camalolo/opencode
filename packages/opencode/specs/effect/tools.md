@@ -51,8 +51,6 @@ These exported tool definitions currently use `Tool.define(...)` in `src/tool`:
 - [x] `skill.ts`
 - [x] `task.ts`
 - [x] `todo.ts`
-- [x] `webfetch.ts`
-- [x] `websearch.ts`
 - [x] `write.ts`
 
 Notes:
@@ -69,7 +67,6 @@ Current spot cleanups worth tracking:
 
 - [x] `read.ts` — streams through `FSUtil.Service.stream` with `Stream.splitLines`; the legacy Node stream / `readline` helper is gone
 - [ ] `bash.ts` — already uses Effect child-process primitives; only keep tracking shell-specific platform bridges and parser/loading details as they come up
-- [ ] `webfetch.ts` — already uses `HttpClient`; remaining work is limited to smaller boundary helpers like HTML text extraction
 - [ ] `file/ripgrep.ts` — adjacent to tool migration; still has raw fs/process usage that affects `grep.ts` and file-search routes
 - [x] `patch/index.ts` — apply path now returns `Effect` over `FSUtil.Service`; the parser and chunk replacer stay pure
 
@@ -78,7 +75,6 @@ Notable items that are already effectively on the target path and do not need se
 - `apply_patch.ts`
 - `grep.ts`
 - `write.ts`
-- `websearch.ts`
 - `edit.ts`
 
 ## Filesystem notes

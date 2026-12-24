@@ -1255,8 +1255,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Izpildīt valodas servera vaicājumus",
   "settings.permissions.tool.todowrite.title": "Todo rakstīšana",
   "settings.permissions.tool.todowrite.description": "Atjaunināt uzdevumu sarakstu",
-  "settings.permissions.tool.webfetch.title": "Web iegūšana",
-  "settings.permissions.tool.webfetch.description": "Iegūt saturu no URL",
   "settings.permissions.tool.external_directory.title": "Ārējais katalogs",
   "settings.permissions.tool.external_directory.description": "Piekļūt failiem ārpus projekta mapes",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

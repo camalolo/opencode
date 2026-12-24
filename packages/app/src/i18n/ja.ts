@@ -1155,8 +1155,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "言語サーバークエリの実行",
   "settings.permissions.tool.todowrite.title": "Todo書き込み",
   "settings.permissions.tool.todowrite.description": "Todoリストの更新",
-  "settings.permissions.tool.webfetch.title": "Web取得",
-  "settings.permissions.tool.webfetch.description": "URLからコンテンツを取得",
   "settings.permissions.tool.external_directory.title": "外部ディレクトリ",
   "settings.permissions.tool.external_directory.description": "プロジェクトディレクトリ外のファイルへのアクセス",
   "settings.permissions.tool.doom_loop.title": "無限ループ",

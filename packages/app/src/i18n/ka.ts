@@ -1248,8 +1248,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "ენის სერვერის მოთხოვნების გაშვება",
   "settings.permissions.tool.todowrite.title": "Todo Write",
   "settings.permissions.tool.todowrite.description": "განაახლე სამუშაოების სია",
-  "settings.permissions.tool.webfetch.title": "Web Fetch",
-  "settings.permissions.tool.webfetch.description": "კონტენტის მიღება URL",
   "settings.permissions.tool.external_directory.title": "გარე დირექტორია",
   "settings.permissions.tool.external_directory.description": "წვდომა ფაილებზე პროექტის დირექტორიას გარეთ",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

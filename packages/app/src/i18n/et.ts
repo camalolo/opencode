@@ -1243,8 +1243,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Käivitage keeleserveri päringuid",
   "settings.permissions.tool.todowrite.title": "Todo Kirjuta",
   "settings.permissions.tool.todowrite.description": "Värskendage ülesannete loendit",
-  "settings.permissions.tool.webfetch.title": "Veebi toomine",
-  "settings.permissions.tool.webfetch.description": "Sisu toomine asukohast URL",
   "settings.permissions.tool.external_directory.title": "Väline kataloog",
   "settings.permissions.tool.external_directory.description": "Juurdepääs failidele väljaspool projekti kataloogi",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

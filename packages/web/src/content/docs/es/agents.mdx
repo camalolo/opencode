@@ -420,7 +420,7 @@ También puedes utilizar comodines para controlar varias herramientas a la vez. 
 
 ### Permisos
 
-Puede configurar permisos para administrar qué acciones puede realizar un agente. Actualmente, los permisos para las herramientas `edit`, `bash` y `webfetch` se pueden configurar para:
+Puede configurar permisos para administrar qué acciones puede realizar un agente. Actualmente, los permisos para las herramientas `edit`, `bash` se pueden configurar para:
 
 - `"ask"`: solicitar aprobación antes de ejecutar la herramienta
 - `"allow"` — Permitir todas las operaciones sin aprobación
@@ -466,7 +466,6 @@ permission:
     "git diff": allow
     "git log*": allow
     "grep *": allow
-  webfetch: deny
 ---
 
 Only analyze code and suggest changes.

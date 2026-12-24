@@ -1256,8 +1256,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Дархостҳои сервери забонро иҷро кунед",
   "settings.permissions.tool.todowrite.title": "Барои навиштан",
   "settings.permissions.tool.todowrite.description": "Рӯйхати вазифаҳоро навсозӣ кунед",
-  "settings.permissions.tool.webfetch.title": "Web Fetch",
-  "settings.permissions.tool.webfetch.description": "Гирифтани мундариҷа аз URL",
   "settings.permissions.tool.external_directory.title": "Директорияи беруна",
   "settings.permissions.tool.external_directory.description": "Дастрасӣ ба файлҳои берун аз феҳристи лоиҳа",
   "settings.permissions.tool.doom_loop.title": "Doom Loop",

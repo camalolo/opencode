@@ -18,8 +18,7 @@ Utilisez le champ `permission` pour contrôler le comportement de l'outil. Vous 
   "$schema": "https://opencode.ai/config.json",
   "permission": {
     "edit": "deny",
-    "bash": "ask",
-    "webfetch": "allow"
+    "bash": "ask"
   }
 }
 ```
@@ -231,23 +230,6 @@ Cet outil est désactivé par défaut pour les sous-agents, mais vous pouvez l'a
 
 ---
 
-### récupération sur le Web
-
-Récupérer du contenu Web.
-
-```json title="opencode.json" {4}
-{
-  "$schema": "https://opencode.ai/config.json",
-  "permission": {
-    "webfetch": "allow"
-  }
-}
-```
-
-Permet au LLM de récupérer et de lire des pages Web. Utile pour rechercher de la documentation ou rechercher des ressources en ligne.
-
----
-
 ### recherche sur le Web
 
 Recherchez des informations sur le Web.
@@ -275,10 +257,6 @@ OPENCODE_ENABLE_EXA=1 opencode
 Effectue des recherches sur le Web à l'aide d'Exa AI pour trouver des informations pertinentes en ligne. Utile pour rechercher des sujets, trouver des événements actuels ou collecter des informations au-delà de la limite des données de formation.
 
 Aucune clé API n'est requise : l'outil se connecte directement au service MCP hébergé d'Exa AI sans authentification.
-
-:::tip
-Utilisez `websearch` lorsque vous avez besoin de rechercher des informations (découverte) et `webfetch` lorsque vous devez récupérer le contenu d'un URL spécifique (récupération).
-:::
 
 ---
 

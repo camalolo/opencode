@@ -1254,8 +1254,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Покрените упите сервера језика",
   "settings.permissions.tool.todowrite.title": "Тодо Врите",
   "settings.permissions.tool.todowrite.description": "Ажурирајте листу обавеза",
-  "settings.permissions.tool.webfetch.title": "Веб Фетцх",
-  "settings.permissions.tool.webfetch.description": "Преузмите садржај са URL",
   "settings.permissions.tool.external_directory.title": "Спољни директоријум",
   "settings.permissions.tool.external_directory.description": "Приступ датотекама изван директоријума пројекта",
   "settings.permissions.tool.doom_loop.title": "Доом Лооп",

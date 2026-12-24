@@ -16,7 +16,7 @@ test.describe("session timeline projection", () => {
       toolPart("prt_02_glob", "glob", "completed", { path: ".", pattern: "**/*.ts" }),
       toolPart("prt_03_grep", "grep", "completed", { path: ".", pattern: "value" }),
       toolPart("prt_04_list", "list", "completed", { path: "src" }),
-      toolPart("prt_webfetch", "webfetch", "completed", { url: "https://example.com" }),
+      toolPart("prt_read", "read", "completed", { filePath: "src/example.ts" }),
       toolPart("prt_task", "task", "completed", { description: "Inspect timeline", subagent_type: "explore" }),
       toolPart(
         "prt_bash",
@@ -45,7 +45,7 @@ test.describe("session timeline projection", () => {
       page.locator('[data-timeline-part-ids="prt_01_read,prt_02_glob,prt_03_grep,prt_04_list"]'),
     ).toBeVisible()
     for (const id of [
-      "prt_webfetch",
+      "prt_read",
       "prt_task",
       "prt_bash",
       "prt_edit",

@@ -1254,8 +1254,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Dil sunucusu sorguları çalıştır",
   "settings.permissions.tool.todowrite.title": "Görev Yaz",
   "settings.permissions.tool.todowrite.description": "Görev listesini güncelle",
-  "settings.permissions.tool.webfetch.title": "Web Getir",
-  "settings.permissions.tool.webfetch.description": "Bir URL'den içerik getir",
   "settings.permissions.tool.external_directory.title": "Harici Dizin",
   "settings.permissions.tool.external_directory.description": "Proje dizini dışındaki dosyalara eriş",
   "settings.permissions.tool.doom_loop.title": "Sonsuz Döngü",

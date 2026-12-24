@@ -418,7 +418,7 @@ ID ของโมเดลใช้รูปแบบ `provider/model-id`
 
 ### Permissions (สิทธิ์)
 
-กำหนดสิทธิ์สำหรับเครื่องมือที่มีความละเอียดอ่อน เช่น `edit`, `bash` และ `webfetch`:
+กำหนดสิทธิ์สำหรับเครื่องมือที่มีความละเอียดอ่อน เช่น `edit`, `bash`:
 
 - `"ask"` — ต้องขออนุมัติจากผู้ใช้ก่อน
 - `"allow"` — อนุญาตให้ทำงานได้โดยไม่ต้องถาม
@@ -464,7 +464,6 @@ permission:
     "git diff": allow
     "git log*": allow
     "grep *": allow
-  webfetch: deny
 ---
 
 Only analyze code and suggest changes.

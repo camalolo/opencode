@@ -420,7 +420,7 @@ Du kan også bruge jokertegn til at styre flere værktøjer på én gang. For ek
 
 ### Tilladelser (`permission`)
 
-Du kan konfigurere tilladelser til at administrere, hvilke handlinger og agenter kan udføre. I øjeblikket kan tilladelserne til værktøjerne `edit`, `bash` og `webfetch` konfigureres til:
+Du kan konfigurere tilladelser til at administrere, hvilke handlinger og agenter kan udføre. I øjeblikket kan tilladelserne til værktøjerne `edit`, `bash` konfigureres til:
 
 - `"ask"` — Bed om godkendelse, før du kører værktøjet
 - `"allow"` — Tillad alle operationer uden godkendelse
@@ -466,7 +466,6 @@ permission:
     "git diff": allow
     "git log*": allow
     "grep *": allow
-  webfetch: deny
 ---
 
 Only analyze code and suggest changes.

@@ -1249,8 +1249,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Jalankan pertanyaan pelayan bahasa",
   "settings.permissions.tool.todowrite.title": "Tulis Todo",
   "settings.permissions.tool.todowrite.description": "Kemas kini senarai tugasan",
-  "settings.permissions.tool.webfetch.title": "Ambil Web",
-  "settings.permissions.tool.webfetch.description": "Ambil kandungan dari URL",
   "settings.permissions.tool.external_directory.title": "Direktori Luaran",
   "settings.permissions.tool.external_directory.description": "Akses fail di luar direktori projek",
   "settings.permissions.tool.doom_loop.title": "Gelung Doom",

@@ -1246,8 +1246,6 @@ export const dict = {
   "settings.permissions.tool.lsp.description": "Koyr fyrispurningar um mál-ambætara",
   "settings.permissions.tool.todowrite.title": "Todo Skriva",
   "settings.permissions.tool.todowrite.description": "Dagfør uppgávulistan",
-  "settings.permissions.tool.webfetch.title": "Vevheinta",
-  "settings.permissions.tool.webfetch.description": "Heinta innihald frá einum URL",
   "settings.permissions.tool.external_directory.title": "Uttanhýsis skrá",
   "settings.permissions.tool.external_directory.description": "Atgongd til fílur uttan fyri verkætlanarmappuna",
   "settings.permissions.tool.doom_loop.title": "Doom lykkja",

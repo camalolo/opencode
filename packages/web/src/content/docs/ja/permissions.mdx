@@ -137,7 +137,6 @@ OpenCode の権限は、ツール名に加えて、いくつかの安全対策�
 - `task` — サブエージェントの起動 (サブエージェントのタイプと一致)
 - `skill` — スキルをロードしています（スキル名と一致します）
 - `lsp` — LSP クエリの実行 (現在は非細分性)
-- `webfetch` — URL を取得します (URL と一致します)
 - `websearch` — Web検索 (クエリと一致)
 - `external_directory` — ツールがプロジェクトの作業ディレクトリ外のパスにアクセスするとトリガーされます。
 - `doom_loop` — 同じ入力で同じツール呼び出しが 3 回繰り返されたときにトリガーされます。
@@ -224,7 +223,6 @@ mode: subagent
 permission:
   edit: deny
   bash: ask
-  webfetch: deny
 ---
 
 Only analyze code and suggest changes.
@@ -271,7 +269,6 @@ mode: subagent
 permission:
   edit: deny
   bash: ask
-  webfetch: deny
 ---
 
 Only analyze code and suggest changes.
