@@ -6,7 +6,7 @@ import { and, eq } from "drizzle-orm"
 import { Context, Effect, Layer } from "effect"
 import type { SessionID } from "../session/schema"
 
-// Per-session record of files the model has read, enforcing read-before-edit/write.
+// Per-session record of files the model has read, enforcing read-before-write.
 // Stored in the database rather than process memory so a restart (deploy, crash)
 // does not force the model to re-read files it has already seen.
 export interface Interface {

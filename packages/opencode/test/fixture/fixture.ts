@@ -30,7 +30,7 @@ export const testInstanceStoreLayer = LayerNode.compile(InstanceStore.node, [
 ])
 
 // Tool tests act on a session ID that has no database row, but session-scoped
-// tables (including the read-before-edit record) cascade from one. Seed it.
+// tables (including the read-before-write record) cascade from one. Seed it.
 export const testSessionSeed = (sessionID: string) =>
   LayerNode.make({
     name: `test-session-seed-${sessionID}`,

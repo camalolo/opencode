@@ -241,8 +241,8 @@ export const SessionSleepTable = sqliteTable(
   ],
 )
 
-// Durable read-before-edit record: tools reject writes to files the session has
-// not read, and the record must outlive a process restart, not just a turn.
+// Durable read-before-write record: the write tool refuses to overwrite files the
+// session has not read, and the record must outlive a process restart, not just a turn.
 export const SessionFileReadTable = sqliteTable(
   "session_file_read",
   {

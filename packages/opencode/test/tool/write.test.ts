@@ -1,6 +1,6 @@
 import { afterEach, describe, expect } from "bun:test"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
-import { Cause, Effect, Exit, Layer } from "effect"
+import { Cause, Effect, Exit } from "effect"
 import path from "path"
 import fs from "fs/promises"
 import { WriteTool } from "../../src/tool/write"
@@ -16,7 +16,6 @@ import { CrossSpawnSpawner } from "@opencode-ai/core/cross-spawn-spawner"
 import { disposeAllInstances, testSessionSeed, TestInstance } from "../fixture/fixture"
 import { testEffect } from "../lib/effect"
 import { ReadState } from "../../src/tool/read-state"
-import { EditTool } from "../../src/tool/edit"
 
 const ctx = {
   sessionID: SessionID.make("ses_test-write-session"),
@@ -196,22 +195,17 @@ describe("tool.write", () => {
       }),
     )
 
-    it.instance("lets edit skip re-reading a file written earlier in the session", () =>
+    it.instance("lets a file written in the session be overwritten without reading it", () =>
       Effect.gen(function* () {
         const test = yield* TestInstance
         const filepath = path.join(test.directory, "chained.txt")
         yield* run({ filePath: filepath, content: "written by write tool" })
 
-        const info = yield* EditTool
-        const edit = yield* info.init()
-        const result = yield* edit.execute(
-          { filePath: filepath, oldString: "written by write tool", newString: "edited after write" },
-          ctx,
-        )
+        const result = yield* run({ filePath: filepath, content: "overwritten by write tool" })
 
-        expect(result.output).toContain("Edit applied successfully")
+        expect(result.output).toContain("Wrote file successfully")
         const content = yield* Effect.promise(() => fs.readFile(filepath, "utf-8"))
-        expect(content).toBe("edited after write")
+        expect(content).toBe("overwritten by write tool")
       }),
     )
   })

@@ -127,10 +127,6 @@ export const EditTool = Tool.define(
               const info = yield* afs.stat(filePath).pipe(Effect.catch(() => Effect.succeed(undefined)))
               if (!info) throw new Error(`File ${filePath} not found`)
               if (info.type === "Directory") throw new Error(`Path is a directory, not a file: ${filePath}`)
-              if (!(yield* readState.hasRead(ctx.sessionID, filePath)))
-                throw new Error(
-                  `File ${filePath} has not been read in this session. Use the read tool first, then retry the edit.`,
-                )
               const source = yield* Bom.readFile(afs, filePath)
               contentOld = source.text
 
@@ -219,7 +215,7 @@ export const EditTool = Tool.define(
               diff,
               filediff,
             },
-            title: `${path.relative(instance.worktree, filePath)}`,
+            title: path.relative(instance.worktree, filePath),
             output,
           }
         }),

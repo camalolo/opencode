@@ -2,7 +2,7 @@ import { afterEach, describe, expect } from "bun:test"
 import path from "path"
 import fs from "fs/promises"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
-import { Cause, Deferred, Effect, Exit, Fiber, Layer } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber } from "effect"
 import { EditTool } from "../../src/tool/edit"
 import { disposeAllInstances, testSessionSeed, TestInstance } from "../fixture/fixture"
 import { LSP } from "@/lsp/lsp"
@@ -70,15 +70,6 @@ const fail = Effect.fn("EditToolTest.fail")(function* (args: Tool.InferParameter
 })
 
 const put = Effect.fn("EditToolTest.put")(function* (p: string, content: string) {
-  const fs = yield* FSUtil.Service
-  const readState = yield* ReadState.Service
-  yield* fs.writeWithDirs(p, content)
-  // Editing an existing file requires a prior read in the session; writing the
-  // fixture counts as the model having seen the content.
-  yield* readState.markRead(ctx.sessionID, p)
-})
-
-const putUnread = Effect.fn("EditToolTest.putUnread")(function* (p: string, content: string) {
   const fs = yield* FSUtil.Service
   yield* fs.writeWithDirs(p, content)
 })
@@ -216,16 +207,18 @@ describe("tool.edit", () => {
       }),
     )
 
-    it.instance("requires the file to be read before editing", () =>
+    it.instance("edits a file that was not read in the session", () =>
       Effect.gen(function* () {
         const test = yield* TestInstance
         const filepath = path.join(test.directory, "unread.txt")
-        yield* putUnread(filepath, "secret content")
+        yield* put(filepath, "secret content")
 
-        expect(
-          (yield* fail({ filePath: filepath, oldString: "secret", newString: "redacted" })).message,
-        ).toContain("has not been read")
-        expect(yield* load(filepath)).toBe("secret content")
+        const result = yield* run({ filePath: filepath, oldString: "secret", newString: "redacted" })
+
+        expect(result.output).toContain("Edit applied successfully")
+        expect(yield* load(filepath)).toBe("redacted content")
+        // Editing counts as having seen the file, so write may overwrite it afterwards.
+        expect(yield* (yield* ReadState.Service).hasRead(ctx.sessionID, filepath)).toBe(true)
       }),
     )
 
