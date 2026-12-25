@@ -185,6 +185,20 @@ export function coalesceServerEvents(events: QueuedServerEvent[]) {
   return output
 }
 
+export function dispatchServerEvents(output: QueuedServerEvent[], emit: (event: QueuedServerEvent) => void) {
+  // Listeners run synchronously in registration order and lastEventId has
+  // already advanced past this batch, so a throwing listener must not abort
+  // the loop: the replay on reconnect cannot recover the events that would
+  // be skipped, and messages silently vanish from the live timeline.
+  for (const event of output) {
+    try {
+      emit(event)
+    } catch (error) {
+      console.error("[global-sdk] event dispatch failed", event.payload.type, error)
+    }
+  }
+}
+
 function currentDelta(event: DeltaEvent | undefined): CurrentDelta | undefined {
   if (!event || typeof event.type !== "string") return
   const data = event.data as Record<string, unknown> | undefined
@@ -316,7 +330,7 @@ function createServerSdkContextBase(server: ServerConnection.Any, scope: ServerS
     last = Date.now()
     const output = coalesceServerEvents(events)
     batch(() => {
-      output.forEach((event) => emitter.emit(event.directory, event.payload))
+      dispatchServerEvents(output, (event) => emitter.emit(event.directory, event.payload))
     })
 
     buffer.length = 0

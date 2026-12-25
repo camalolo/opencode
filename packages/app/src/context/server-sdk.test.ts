@@ -3,6 +3,7 @@ import {
   adaptLegacyServerEvent,
   adaptServerEvent,
   coalesceServerEvents,
+  dispatchServerEvents,
   enqueueServerEvent,
   resumeStreamAfterPageShow,
 } from "./server-sdk"
@@ -278,5 +279,22 @@ describe("enqueueServerEvent", () => {
     enqueue("busy")
 
     expect(events).toHaveLength(2)
+  })
+})
+
+describe("dispatchServerEvents", () => {
+  const queued = (type: string) => ({
+    directory: "/repo",
+    payload: { type, properties: { sessionID: "session" } } as Event,
+  })
+
+  test("keeps emitting after a listener throws mid-batch", () => {
+    const emitted: string[] = []
+    dispatchServerEvents([queued("message.updated"), queued("message.part.updated"), queued("session.idle")], (event) => {
+      if (event.payload.type === "message.updated") throw new Error("listener bug")
+      emitted.push(event.payload.type)
+    })
+
+    expect(emitted).toEqual(["message.part.updated", "session.idle"])
   })
 })
