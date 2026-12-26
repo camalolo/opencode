@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { canReusePendingBlock } from "./markdown-projection"
+import { canReusePendingBlock, completedProjection, pendingProjection, resolveProjection } from "./markdown-projection"
 import { project, stream } from "./markdown-stream"
 
 describe("markdown stream", () => {
@@ -227,5 +227,33 @@ describe("markdown stream", () => {
       language: "ts",
       complete: true,
     })
+  })
+})
+
+describe("resolveProjection", () => {
+  const partial = { text: "half", blocks: [{ raw: "half", src: "half", mode: "live" as const }] }
+
+  test("a finished message always uses a completed projection", () => {
+    expect(resolveProjection({ text: "half done", latest: partial, streaming: false, failed: true })).toEqual(
+      completedProjection("half done"),
+    )
+    expect(resolveProjection({ text: "half done", latest: partial, streaming: false, failed: false })).toEqual(
+      completedProjection("half done"),
+    )
+  })
+
+  test("falls back to the raw text when the worker projection failed mid-stream", () => {
+    expect(resolveProjection({ text: "half and more", latest: partial, streaming: true, failed: true })).toEqual(
+      pendingProjection("half and more"),
+    )
+    expect(resolveProjection({ text: "half and more", latest: undefined, streaming: true, failed: false })).toEqual(
+      pendingProjection("half and more"),
+    )
+  })
+
+  test("keeps the last healthy projection while streaming", () => {
+    expect(resolveProjection({ text: "half and more", latest: partial, streaming: true, failed: false })).toEqual(partial)
+    const fresh = { text: "half and more", blocks: [{ raw: "half and more", src: "half and more", mode: "live" as const }] }
+    expect(resolveProjection({ text: "half and more", latest: fresh, streaming: true, failed: false })).toEqual(fresh)
   })
 })

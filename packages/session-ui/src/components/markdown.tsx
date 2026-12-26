@@ -16,7 +16,7 @@ import { isServer, render } from "solid-js/web"
 import { Icon as IconV2 } from "@opencode-ai/ui/v2/icon"
 import { IconButtonV2 } from "@opencode-ai/ui/v2/icon-button-v2"
 import { TooltipV2 } from "@opencode-ai/ui/v2/tooltip-v2"
-import { canReusePendingBlock, completedProjection } from "./markdown-projection"
+import { canReusePendingBlock, completedProjection, pendingProjection, resolveProjection } from "./markdown-projection"
 import type { Block, Projection } from "./markdown-stream"
 import {
   disposeMarkdownProjection,
@@ -357,10 +357,6 @@ function initialResult(text: string, key: string | undefined, projection: Projec
   }
 }
 
-function pendingProjection(text: string): Projection {
-  return { text, blocks: text ? [{ raw: text, src: text, mode: "live" }] : [] }
-}
-
 export function Markdown(
   props: ComponentProps<"div"> & {
     text: string
@@ -388,12 +384,20 @@ export function Markdown(
     (src) => projectMarkdown(src.key, src.text, src.live),
     { initialValue: pendingProjection("") },
   )
-  const currentProjection = () => {
-    if (!(local.streaming ?? false) && !streamed) return completedProjection(local.text)
-    const value = projection.latest
-    if (value?.text === local.text) return value
-    if (value?.text) return value
-    return pendingProjection(local.text)
+  const currentProjection = () =>
+    resolveProjection({
+      text: local.text,
+      latest: latestProjection(local.streaming ?? false),
+      streaming: local.streaming ?? false,
+      failed: !!projection.error,
+    })
+  // A failed worker projection keeps `projection.error` set and makes
+  // `projection.latest` throw, so it is read only when the last request is
+  // still healthy and the text is incomplete.
+  function latestProjection(streaming: boolean): Projection | undefined {
+    if (!streaming) return undefined
+    if (projection.error) return undefined
+    return projection.latest
   }
   const [html] = createResource(
     () => {
@@ -403,12 +407,17 @@ export function Markdown(
           key: local.cacheKey,
           projection: pendingProjection(local.text),
         }
-      const value = !(local.streaming ?? false) && !streamed ? completedProjection(local.text) : projection.latest
-      if (!value || value.text !== local.text) return
+      const streaming = local.streaming ?? false
+      const failed = !!projection.error
+      const latest = latestProjection(streaming)
+      // While streaming, only render html for a projection of the exact
+      // current text; a stale or failed value falls back to the unprojected
+      // text through pendingBlocks instead.
+      if (streaming && !failed && latest?.text !== local.text) return
       return {
         text: local.text,
         key: local.cacheKey,
-        projection: value,
+        projection: resolveProjection({ text: local.text, latest, streaming, failed }),
       }
     },
     async (src) => {
