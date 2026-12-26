@@ -185,7 +185,11 @@ export function coalesceServerEvents(events: QueuedServerEvent[]) {
   return output
 }
 
-export function dispatchServerEvents(output: QueuedServerEvent[], emit: (event: QueuedServerEvent) => void) {
+export function dispatchServerEvents(
+  output: QueuedServerEvent[],
+  emit: (event: QueuedServerEvent) => void,
+  onError?: (event: QueuedServerEvent, error: unknown) => void,
+) {
   // Listeners run synchronously in registration order and lastEventId has
   // already advanced past this batch, so a throwing listener must not abort
   // the loop: the replay on reconnect cannot recover the events that would
@@ -195,6 +199,7 @@ export function dispatchServerEvents(output: QueuedServerEvent[], emit: (event: 
       emit(event)
     } catch (error) {
       console.error("[global-sdk] event dispatch failed", event.payload.type, error)
+      onError?.(event, error)
     }
   }
 }
@@ -330,7 +335,23 @@ function createServerSdkContextBase(server: ServerConnection.Any, scope: ServerS
     last = Date.now()
     const output = coalesceServerEvents(events)
     batch(() => {
-      dispatchServerEvents(output, (event) => emitter.emit(event.directory, event.payload))
+      let failed = false
+      dispatchServerEvents(
+        output,
+        (event) => emitter.emit(event.directory, event.payload),
+        (event) => {
+          // lastEventId already advanced past this event, so a reconnect
+          // replay can never deliver it again: rebuild every open store from
+          // the server instead of leaving the skipped event silently missing.
+          failed = true
+          console.warn("[global-sdk] resyncing after event dispatch failure", {
+            id: (event.payload as { id?: unknown }).id,
+            type: event.payload.type,
+            directory: event.directory,
+          })
+        },
+      )
+      if (failed) for (const listener of snapshotListeners) listener()
     })
 
     buffer.length = 0
@@ -515,10 +536,16 @@ function createServerSdkContextBase(server: ServerConnection.Any, scope: ServerS
               // only the cheap status refresh runs here. Partial gaps are
               // signalled separately via server.snapshot-required.
               pendingReconnect = false
+              console.info("[global-sdk] stream resumed", {
+                boot: markerBoot,
+                replayed: (payload.properties as { replayed?: unknown } | undefined)?.replayed,
+                cursor: lastEventId,
+              })
               for (const listener of statusListeners) listener()
               continue
             }
             if (marker === "server.snapshot-required") {
+              console.warn("[global-sdk] snapshot required", { boot: markerBoot, cursor: lastEventId })
               for (const listener of reconnectListeners) listener()
               for (const listener of snapshotListeners) listener()
               for (const listener of statusListeners) listener()

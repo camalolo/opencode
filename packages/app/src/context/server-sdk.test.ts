@@ -297,4 +297,17 @@ describe("dispatchServerEvents", () => {
 
     expect(emitted).toEqual(["message.part.updated", "session.idle"])
   })
+
+  test("reports the skipped event so the caller can rebuild state", () => {
+    const failed: Array<{ id?: string; type: string; directory: string }> = []
+    dispatchServerEvents(
+      [{ directory: "/repo", payload: { id: "evt_1", type: "message.updated", properties: {} } as Event }, queued("session.idle")],
+      (event) => {
+        if (event.payload.type === "message.updated") throw new Error("listener bug")
+      },
+      (event) => failed.push({ id: (event.payload as { id?: string }).id, type: event.payload.type, directory: event.directory }),
+    )
+
+    expect(failed).toEqual([{ id: "evt_1", type: "message.updated", directory: "/repo" }])
+  })
 })
