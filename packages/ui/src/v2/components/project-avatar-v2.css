@@ -76,6 +76,16 @@
   --project-avatar-border: var(--v2-avatar-border-purple);
 }
 
+[data-slot="project-avatar-surface"][data-variant="mint"] {
+  --project-avatar-bg: var(--v2-avatar-bg-mint);
+  --project-avatar-border: var(--v2-avatar-border-mint);
+}
+
+[data-slot="project-avatar-surface"][data-variant="lime"] {
+  --project-avatar-bg: var(--v2-avatar-bg-lime);
+  --project-avatar-border: var(--v2-avatar-border-lime);
+}
+
 [data-slot="project-avatar-surface"][data-variant="gray"] {
   --project-avatar-bg: var(--v2-avatar-bg-gray);
   --project-avatar-border: var(--v2-avatar-border-gray);

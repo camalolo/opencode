@@ -21,6 +21,10 @@ export const V2_AVATAR_LIGHT: Record<string, V2ColorValue> = {
   "v2-avatar-border-blue": "#2c47c8ff",
   "v2-avatar-bg-purple": "#623be2ff",
   "v2-avatar-border-purple": "#5230c2ff",
+  "v2-avatar-bg-mint": "#06a48dff",
+  "v2-avatar-border-mint": "#058a77ff",
+  "v2-avatar-bg-lime": "#82a60aff",
+  "v2-avatar-border-lime": "#6c8a08ff",
   "v2-avatar-bg-gray": "#5c5c5cff",
   "v2-avatar-border-gray": "#3a3a3aff",
 }
@@ -43,6 +47,10 @@ export const V2_AVATAR_DARK: Record<string, V2ColorValue> = {
   "v2-avatar-border-blue": "#7698fdff",
   "v2-avatar-bg-purple": "#361f83ff",
   "v2-avatar-border-purple": "#7152f4ff",
+  "v2-avatar-bg-mint": "#0b5f54ff",
+  "v2-avatar-border-mint": "#00c2abff",
+  "v2-avatar-bg-lime": "#3d4d0dff",
+  "v2-avatar-border-lime": "#a3c81eff",
   "v2-avatar-bg-gray": "#5c5c5cff",
   "v2-avatar-border-gray": "#aeaeaeff",
 }

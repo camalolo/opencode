@@ -349,12 +349,20 @@
   --avatar-background-purple: #f9f1fe;
   --avatar-background-cyan: #e7f9fb;
   --avatar-background-lime: #eefadc;
+  --avatar-background-green: #e8f8ee;
+  --avatar-background-yellow: #fff7e0;
+  --avatar-background-red: #fdecec;
+  --avatar-background-blue: #eaf0ff;
   --avatar-text-pink: #cd1d8d;
   --avatar-text-mint: #147d6f;
   --avatar-text-orange: #ed5f00;
   --avatar-text-purple: #8445bc;
   --avatar-text-cyan: #0894b3;
   --avatar-text-lime: #5d770d;
+  --avatar-text-green: #198b43;
+  --avatar-text-yellow: #8f6a00;
+  --avatar-text-red: #c22630;
+  --avatar-text-blue: #2c47c8;
   --text-stronger: #171717;
 
   @media (prefers-color-scheme: dark) {
@@ -620,12 +628,20 @@
     --avatar-background-purple: #432155;
     --avatar-background-cyan: #0f3058;
     --avatar-background-lime: #2b3711;
+    --avatar-background-green: #0f3a20;
+    --avatar-background-yellow: #44360f;
+    --avatar-background-red: #4a1518;
+    --avatar-background-blue: #182a5c;
     --avatar-text-pink: #e34ba9;
     --avatar-text-mint: #95f3d9;
     --avatar-text-orange: #ff802b;
     --avatar-text-purple: #9d5bd2;
     --avatar-text-cyan: #369eff;
     --avatar-text-lime: #c4f042;
+    --avatar-text-green: #49c970;
+    --avatar-text-yellow: #f0c64a;
+    --avatar-text-red: #f17471;
+    --avatar-text-blue: #8cb0ff;
     --text-stronger: rgba(255, 255, 255, 0.936);
   }
 }

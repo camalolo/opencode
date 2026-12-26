@@ -15,7 +15,7 @@ import { decode64 } from "@/utils/base64"
 import { same } from "@/utils/same"
 import { createScrollPersistence, type SessionScroll } from "./layout-scroll"
 import { createPathHelpers } from "./file/path"
-import type { ProjectAvatarVariant } from "@opencode-ai/ui/v2/project-avatar-v2"
+import { PROJECT_AVATAR_VARIANTS, type ProjectAvatarVariant } from "@opencode-ai/ui/v2/project-avatar-v2"
 import { migrateLegacySessionStateKeys, ServerScope, SessionStateKey } from "@/utils/server-scope"
 import { createSessionKeyReader, ensureSessionKey, pruneSessionKeys } from "./layout-helpers"
 import { requireServerKey } from "@/utils/session-route"
@@ -26,7 +26,7 @@ export { createSessionKeyReader, ensureSessionKey, pruneSessionKeys }
 
 export type { ProjectAvatarVariant }
 
-const AVATAR_COLOR_KEYS = ["pink", "mint", "orange", "purple", "cyan", "lime"] as const
+const AVATAR_COLOR_KEYS = ["pink", "mint", "orange", "purple", "cyan", "lime", "green", "yellow", "red", "blue"] as const
 const DEFAULT_SIDEBAR_WIDTH = 344
 const DEFAULT_FILE_TREE_WIDTH = 200
 const DEFAULT_SESSION_WIDTH = 600
@@ -48,21 +48,7 @@ export function getAvatarColors(key?: string) {
 }
 
 export function getProjectAvatarVariant(key?: string): ProjectAvatarVariant {
-  if (key === "mint") return "cyan"
-  if (key === "lime") return "green"
-  if (
-    key === "orange" ||
-    key === "yellow" ||
-    key === "cyan" ||
-    key === "green" ||
-    key === "red" ||
-    key === "pink" ||
-    key === "blue" ||
-    key === "purple" ||
-    key === "gray"
-  )
-    return key
-  return "gray"
+  return PROJECT_AVATAR_VARIANTS.find((variant) => variant === key) ?? "gray"
 }
 
 type SessionView = {
@@ -437,10 +423,12 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
     const [colors, setColors] = createStore<Record<string, AvatarColorKey>>({})
     const colorRequested = new Map<string, AvatarColorKey>()
 
-    function pickAvailableColor(used: Set<string>): AvatarColorKey {
-      const available = AVATAR_COLOR_KEYS.filter((c) => !used.has(c))
-      if (available.length === 0) return AVATAR_COLOR_KEYS[Math.floor(Math.random() * AVATAR_COLOR_KEYS.length)]
-      return available[Math.floor(Math.random() * available.length)]
+    function pickAvailableColor(counts: Map<AvatarColorKey, number>, seed: string): AvatarColorKey {
+      const min = Math.min(...AVATAR_COLOR_KEYS.map((key) => counts.get(key) ?? 0))
+      const candidates = AVATAR_COLOR_KEYS.filter((key) => (counts.get(key) ?? 0) === min)
+      let hash = 0
+      for (const char of seed) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
+      return candidates[hash % candidates.length] ?? AVATAR_COLOR_KEYS[0]
     }
 
     function enrich(project: { worktree: string; expanded: boolean }) {
@@ -545,19 +533,20 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
         if (project.icon?.color) colorRequested.delete(project.worktree)
       }
 
-      const used = new Set<string>()
+      const used = new Map<AvatarColorKey, number>()
       for (const project of projects) {
-        const color = project.icon?.color ?? colors[project.worktree]
-        if (color) used.add(color)
+        const color = getProjectAvatarVariant(project.icon?.color ?? colors[project.worktree])
+        if (color === "gray") continue
+        used.set(color, (used.get(color) ?? 0) + 1)
       }
 
       for (const project of projects) {
         if (project.icon?.color || project.icon?.override || project.icon?.url) continue
         const worktree = project.worktree
         const existing = colors[worktree]
-        const color = existing ?? pickAvailableColor(used)
+        const color = existing ?? pickAvailableColor(used, worktree)
         if (!existing) {
-          used.add(color)
+          used.set(color, (used.get(color) ?? 0) + 1)
           setColors(worktree, color)
         }
         if (!project.id) continue

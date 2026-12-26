@@ -21,6 +21,8 @@ export const PROJECT_AVATAR_VARIANTS = [
   "pink",
   "blue",
   "purple",
+  "mint",
+  "lime",
   "gray",
 ] as const
 

@@ -419,12 +419,20 @@ export function resolveThemeVariant(variant: ThemeVariant, isDark: boolean): Res
   tokens["avatar-background-purple"] = isDark ? "#432155" : "#f9f1fe"
   tokens["avatar-background-cyan"] = isDark ? "#0f3058" : "#e7f9fb"
   tokens["avatar-background-lime"] = isDark ? "#2b3711" : "#eefadc"
+  tokens["avatar-background-green"] = isDark ? "#0f3a20" : "#e8f8ee"
+  tokens["avatar-background-yellow"] = isDark ? "#44360f" : "#fff7e0"
+  tokens["avatar-background-red"] = isDark ? "#4a1518" : "#fdecec"
+  tokens["avatar-background-blue"] = isDark ? "#182a5c" : "#eaf0ff"
   tokens["avatar-text-pink"] = isDark ? "#e34ba9" : "#cd1d8d"
   tokens["avatar-text-mint"] = isDark ? "#95f3d9" : "#147d6f"
   tokens["avatar-text-orange"] = isDark ? "#ff802b" : "#ed5f00"
   tokens["avatar-text-purple"] = isDark ? "#9d5bd2" : "#8445bc"
   tokens["avatar-text-cyan"] = isDark ? "#369eff" : "#0894b3"
   tokens["avatar-text-lime"] = isDark ? "#c4f042" : "#5d770d"
+  tokens["avatar-text-green"] = isDark ? "#49c970" : "#198b43"
+  tokens["avatar-text-yellow"] = isDark ? "#f0c64a" : "#8f6a00"
+  tokens["avatar-text-red"] = isDark ? "#f17471" : "#c22630"
+  tokens["avatar-text-blue"] = isDark ? "#8cb0ff" : "#2c47c8"
 
   for (const [key, value] of Object.entries(overrides)) {
     tokens[key] = value
